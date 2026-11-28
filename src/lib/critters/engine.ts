@@ -1,20 +1,22 @@
-// The critters: a jellyfish, a tiger cub, a bug hiding somewhere on the
-// page, Andrew the Bernese mountain dog, and a critter for the season or
-// holiday (a ghost in October). Decoration
+// The critters: Andrew the Bernese mountain dog, a jellyfish, a tiger cub, a
+// bug hiding somewhere on the page, and a critter for the season or holiday
+// (a ghost in October). Decoration
 // only: every canvas is aria-hidden and painted under the page, so the text is
-// always on top. On wide screens two canvases cover the window. The jellyfish
-// and the season's critter keep to the margins; the tiger climbs the text,
+// always on top. On wide screens two canvases cover the window. The jellyfish,
+// the cub and the season's critter keep to the margins; Andrew roams the text,
 // standing on the tops of lines, headings and rules wherever there is room
-// above them, so it never stops behind a word. When the text fills the screen
-// the others wait in the gap above the footer rule (the "ledge") while the
-// tiger roams the page. The page reads the same without this script.
+// above them, so he never stops behind a word. When the text fills the screen
+// the others wait in the gap above the footer rule (the "ledge") while
+// Andrew roams the page. The page reads the same without this script.
 //
 // One canvas pixel is one sprite pixel; the browser scales each canvas up by a
 // whole number of device pixels, so the art stays sharp at any zoom or DPR.
 // Sprites live in ./sprites.ts. The colophon explains the why.
-import { CAST, VARIANTS, GLYPHS, CLIMB, SEASONAL, FRIENDS, BUGS, type Palette } from './sprites';
+import { CAST, VARIANTS, GLYPHS, SEASONAL, FRIENDS, BUGS, type Palette } from './sprites';
 
 type Kind = keyof typeof CAST;
+// The one who lives on the page: starts on its title, hops from line to line, hunts the bug
+const HERO = 'andrew' satisfies Kind;
 type Img = HTMLCanvasElement & { k: string };
 
 interface Critter {
@@ -51,21 +53,16 @@ interface Critter {
   hunt: number; // what this pounce is at: 0 the pointer, 1 a bug, 2 a tapped spot
   path: number[]; // flight: x0 y0 cx cy x1 y1
   u: number; // flight progress 0..1
-  resume: string; // the tiger's next move: 'jump' or 'climb' once it has walked into place, 'happy' after a fall
+  resume: string; // Andrew's next move: 'jump' or 'drop' once he has walked into place, 'happy' after a fall
   tf: number; // transform, see pixel()
-  pl: Plat | null; // the tiger: what it stands on
-  to: Plat | null; // the tiger: where it's jumping or climbing to
-  cx: number; // the tiger: where a jump lands, or the x of the climb
-  away: number; // the tiger: seconds out of view
-  up: boolean; // the tiger: working its way up the page (or back down)
-  ct: number; // the tiger: how it's turned on this climb
+  pl: Plat | null; // Andrew: what he stands on
+  to: Plat | null; // Andrew: where he's jumping to
+  cx: number; // Andrew: where a jump lands
+  away: number; // Andrew: seconds out of view
+  up: boolean; // Andrew: working his way up the page (or back down)
 }
 
-// A move from where the tiger stands: where to, the x of the climb, and which
-// way the climber is turned (4: wall on its right, 5: on its left; 0 for a jump)
-type Way = [Plat, number, number];
-
-// Somewhere the tiger can stand: a run of open space along the top of a line
+// Somewhere Andrew can stand: a run of open space along the top of a line
 // of text, a heading or a rule. Document px when d is 1, world px when 0 (on
 // the ledge the world is the page, measured from the ledge's corner).
 interface Plat {
@@ -95,8 +92,8 @@ interface Fx {
   life: number;
 }
 
-const NAMES: Record<string, string> = { jellyfish: '01 JELLYFISH', tiger: '03 TIGER CUB' };
-const IDLE_WORD: Record<string, string> = { jellyfish: 'DRIFTING', tiger: 'SITTING' };
+const NAMES: Record<string, string> = { jellyfish: '01 JELLYFISH', andrew: '03 ANDREW' };
+const IDLE_WORD: Record<string, string> = { jellyfish: 'DRIFTING', andrew: 'SITTING' };
 for (const [k, v] of Object.entries(BUGS)) (NAMES[k] = '04 ' + v), (IDLE_WORD[k] = 'HIDING');
 for (const [k, v] of Object.entries(SEASONAL)) (NAMES[k] = '02 ' + v.name), (IDLE_WORD[k] = v.verb);
 for (const [k, v] of Object.entries(FRIENDS)) (NAMES[k] = '05 ' + v.name), (IDLE_WORD[k] = v.verb);
@@ -104,7 +101,7 @@ const isBug = (c: Critter) => c.kind in BUGS;
 const style = (c: Critter) => ({ ...SEASONAL, ...FRIENDS } as Record<string, { style: string }>)[c.kind]?.style;
 const WORDS: Record<string, string> = {
   held: 'HELD', shy: 'SHY', creep: 'CURIOUS', boo: 'BOO', booT: 'BOO', walk: 'WALKING', stalk: 'STALKING',
-  wiggle: 'STALKING', chase: 'STALKING', leap: 'POUNCING', happy: 'PURRING', fall: 'FALLING', nap: 'NAPPING',
+  wiggle: 'PLAYING', chase: 'CHASING', leap: 'POUNCING', happy: 'WAGGING', fall: 'FALLING', nap: 'NAPPING',
   startled: 'STARTLED', freeze: 'FROZEN', fly: 'FLYING', found: 'FOUND', follow: 'FOLLOWING FOCUS', rest: 'RESTING',
 };
 const TOKENS: Record<string, string> = { fg: '--fg', muted: '--fg-muted', accent: '--accent', bg: '--bg', sunk: '--bg-sunk' };
@@ -148,9 +145,9 @@ let sides: { a: number; b: number; wall: number }[] = []; // usable x range and 
 let col = { l: 0, r: 0 }; // the column, rail included
 let plats: Plat[] = [];
 let ink: number[][] = []; // l, t, r, b in document px: text and pictures, never to be stood in front of
-let skip: Plat | null = null; // where the tiger is stepping off, so it doesn't land back on it
+let skip: Plat | null = null; // where Andrew is stepping off, so he doesn't land back on it
 let ground: Plat | null = null; // the ledge's floor
-let prey: Critter | null = null; // the bug the tiger is after
+let prey: Critter | null = null; // the bug Andrew is after
 let ledge = { x: 0, y: 0, w: 0, h: 0 }; // document px
 let ledgeSeen = false;
 let ledgeVisible = false;
@@ -200,7 +197,7 @@ const ptr = { x: -1e4, y: -1e4, on: false, vx: 0, vy: 0, t: 0, ax: -1e4, ay: -1e
 
 export function boot() {
   // `npm run dev` only: inspect the world from the console as `critters`
-  if (import.meta.env.DEV) Object.assign(window, { critters: { get cast() { return cast; }, get mode() { return mode; }, get T() { return T; }, get plats() { return plats; }, get ink() { return ink; }, get ptr() { return ptr; }, terrain, ways: () => ways(find('tiger')!), plan: (w: Way) => plan(find('tiger')!, w) } });
+  if (import.meta.env.DEV) Object.assign(window, { critters: { get cast() { return cast; }, get mode() { return mode; }, get T() { return T; }, get plats() { return plats; }, get ink() { return ink; }, get ptr() { return ptr; }, terrain, ways: () => ways(find(HERO)!), plan: (to: Plat) => plan(find(HERO)!, to) } });
   if (!document.createElement('canvas').getContext('2d')) return;
   const toggle = document.querySelector<HTMLButtonElement>('.critters-toggle');
   // Forced colours (a contrast theme) replaces the site's colours, and the
@@ -334,8 +331,8 @@ function load(): typeof session {
 }
 
 // Written on pagehide (never unload, so the back/forward cache still works).
-// Positions are fractions of each critter's own zone, and the tiger's is its
-// place in the window, so the next page puts a napping tiger back in the same
+// Positions are fractions of each critter's own zone, and Andrew's is his
+// place in the window, so the next page puts a napping Andrew back in the same
 // spot, on whatever is there.
 function save() {
   if (!live || mode === 'none') return;
@@ -344,12 +341,10 @@ function save() {
     t: Date.now(),
     mode,
     list: cast.map((c) => {
-      // The tiger is wherever it stood in the window (the bottom middle of
-      // what is drawn; a climber is on its side)
-      if (c.kind === 'tiger') {
-        const up = c.st === 'climb';
+      // Andrew is wherever he stood in the window (the bottom middle of what is drawn)
+      if (c.kind === HERO) {
         const [vl, vt] = view();
-        return [+((c.x - vl + (up ? c.h : c.w) / 2) / vw).toFixed(3), +((c.y - vt + (up ? c.w : c.h)) / vh).toFixed(3), +(c.asleep || c.st === 'nap'), 0, c.dir];
+        return [+((c.x - vl + c.w / 2) / vw).toFixed(3), +((c.y - vt + c.h) / vh).toFixed(3), +(c.asleep || c.st === 'nap'), 0, c.dir];
       }
       const z = sides[c.side];
       return [+((c.x - z.a) / Math.max(1, z.b - z.a)).toFixed(3), +(c.y / span).toFixed(3), +c.asleep, c.side, c.dir];
@@ -405,13 +400,13 @@ function measure() {
   floorY = h;
 }
 
-// The tiger's terrain, in document px: every line of text, picture and rule
+// Andrew's terrain, in document px: every line of text, picture and rule
 // it must never stand in front of (ink), and the open runs along their tops
-// with room above for it to stand (plats), top to bottom, then the floor of
-// each margin. On the ledge it has only the ledge's floor.
+// with room above for him to stand (plats), top to bottom, then the floor of
+// each margin. On the ledge he has only the ledge's floor.
 function terrain() {
-  const tw = CAST.tiger.frames.sit[0].length * q;
-  const th = CAST.tiger.frames.sit.length * q;
+  const tw = CAST[HERO].frames.sit[0].length * q;
+  const th = CAST[HERO].frames.sit.length * q;
   const sx = scrollX;
   const sy = scrollY;
   const tops: number[][] = []; // l, r, y
@@ -505,7 +500,7 @@ function terrain() {
     ink = ink.map((b) => [b[0] - x, b[1] - y, b[2] - x, b[3] - y]);
     plats.push((ground = { l: 0, r: ledge.w, y: floorY, d: 0, k: 4 }));
   }
-  // And the bottom of the window in each margin, for a tiger thrown out there
+  // And the bottom of the window in each margin, for Andrew thrown out there
   else for (const z of sides) plats.push({ l: z.a, r: z.b, y: floorY, d: 0, k: 9 });
 }
 
@@ -514,13 +509,13 @@ function layout() {
   const want: number[][] = []; // world x, y, w, h, then style left, top
   if (mode === 'margins') {
     // Two over the window: one for whatever goes with the window, and one a
-    // sprite pixel taller for the tiger on the page, which draw() slides to
+    // sprite pixel taller for Andrew on the page, which draw() slides to
     // keep it in step with the text as the page scrolls
     const w = Math.floor(vw / q) * q;
     const h = Math.ceil(vh / q) * q;
     want.push([0, 0, w, h, 0, 0], [0, 0, w, h + q, 0, 0]);
   } else if (mode === 'ledge') {
-    // The ledge, and the whole page for the tiger to climb (it scrolls with the page)
+    // The ledge, and the whole page for Andrew to roam (it scrolls with the page)
     const end = document.querySelector('.site-footer')!.getBoundingClientRect().bottom + scrollY; // (not scrollHeight, which counts this canvas)
     const h = Math.min(Math.floor(end / q), 16000) * q;
     want.push([0, 0, ledge.w, ledge.h, ledge.x, ledge.y], [-ledge.x, -ledge.y, Math.floor(vw / q) * q, h, 0, 0]);
@@ -566,7 +561,7 @@ function later() {
     if (!live) return;
     const was = mode;
     const before = `${vw} ${ledge.x} ${ledge.y} ${ledge.w} ${ledge.h} ${q}`;
-    const tg = find('tiger');
+    const tg = find(HERO);
     const onGround = !!tg && tg.pl === ground;
     measure();
     // On a phone the toolbar coming and going only changes the window's
@@ -575,7 +570,7 @@ function later() {
     const [ox, oy] = before.split(' ').slice(1, 3).map(Number);
     terrain();
     layout();
-    // The ledge moved on the page: a tiger out on the page stays where it was on it
+    // The ledge moved on the page: Andrew out on the page stays where he was on it
     if (tg && !onGround && mode === 'ledge' && was === 'ledge') (tg.x += ox - ledge.x), (tg.y += oy - ledge.y);
     if (mode !== was) spawn(null, true);
     else for (const c of cast) fit(c);
@@ -604,9 +599,8 @@ const colour = (v: string) => (v.includes('|') ? (dark ? v.split('|')[1] : v.spl
 // --------------------------------------------------------------------- sprites
 
 // The character at (x, y) of a frame after a transform: 0 as drawn,
-// 1 mirrored, 2 upside down, 3 turned right, 4 turned left, 5 mirrored and
-// turned right. A tiger drawn facing right climbs a wall on its right at 4,
-// and on its left at 5.
+// 1 mirrored, 2 upside down, 3 turned right, 4 turned left (the bugs crawl
+// along a line on their sides), 5 mirrored and turned right.
 // A blink closes eyes: every row of an eye ('e', with its highlight 'i') but
 // the bottom one, which stays as the lid, takes the colour above the eye.
 function pixel(grid: string[], tf: number, blink: boolean, x: number, y: number) {
@@ -649,7 +643,7 @@ function image(grid: string[], palette: Palette, tf: number, blink: boolean, glo
 
 const frameOf = (c: Critter) => (T < c.poseTo ? c.pose : c.f);
 const blinking = (c: Critter) =>
-  (c.kind === 'tiger' && (c.st === 'held' || c.st === 'fall') && frameOf(c) === 'walk1') || (T < c.blinkTo && BLINKS.test(frameOf(c)));
+  (c.kind === HERO && (c.st === 'held' || c.st === 'fall') && frameOf(c) === 'walk1') || (T < c.blinkTo && BLINKS.test(frameOf(c)));
 const variant = (c: Critter) => (c.rare && c.kind in VARIANTS ? VARIANTS[c.kind as keyof typeof VARIANTS] : null);
 
 function sprite(c: Critter, glow = false) {
@@ -672,7 +666,7 @@ function make(kind: Kind, side: number, rare = false): Critter {
     kind, side, rare, x: 0, y: 0, vx: 0, vy: 0, w: frames[first][0].length * q, h: frames[first].length * q,
     st: '', t: 0, dur: 0, f: first, pose: first, poseTo: 0, dir: 1, a: 1, wait: 0, asleep: false, next: T + rnd(1, 3),
     tx: 0, ty: 0, by: 0, ph: rnd(0, 6.3), blinkAt: T + rnd(2, 6), blinkTo: 0, glowTo: 0, near: T, cool: 0, fast: false, hunt: 0,
-    path: [], u: 0, resume: '', tf: 0, pl: null, to: null, cx: 0, away: 0, up: true, ct: 4,
+    path: [], u: 0, resume: '', tf: 0, pl: null, to: null, cx: 0, away: 0, up: true,
   };
 }
 
@@ -728,21 +722,21 @@ function spawn(world: typeof session.world | null, rest = false) {
   const kinds = (Object.keys(BUGS) as Kind[]).filter((k) => k in CAST);
   const bug1 = (side: number) => make(kinds[Math.floor(Math.random() * kinds.length)], side); // one a page, so it's a find
   if (mode === 'margins') {
-    cast.push(make('jellyfish', session.sideA, rj1), make(S, B), make('tiger', B, rt), bug1(B));
+    cast.push(make('jellyfish', session.sideA, rj1), make(S, B), make(HERO, B), bug1(B));
   } else if (mode === 'ledge') {
-    cast.push(make('tiger', 0, rt), bug1(0), make(S, 0), make('jellyfish', 0, rj1));
+    cast.push(make(HERO, 0), bug1(0), make(S, 0), make('jellyfish', 0, rj1));
   }
-  if (mode !== 'none' && 'andrew' in CAST) cast.push(make('andrew' as Kind, session.sideA));
-  drawOrder = cast.filter(isBug).concat((['tiger', 'andrew', 'jellyfish', S] as Kind[]).flatMap((k) => cast.filter((c) => c.kind === k)));
+  if (mode !== 'none') cast.push(make('tiger', session.sideA, rt));
+  drawOrder = cast.filter(isBug).concat(([HERO, 'tiger', 'jellyfish', S] as Kind[]).flatMap((k) => cast.filter((c) => c.kind === k)));
   const fits = world && world.mode === mode && world.list.length === cast.length;
   cast.forEach((c, i) => {
     home(c);
     if (fits) {
       const [fx_, fy, asleep, side, dir] = world!.list[i];
       c.dir = dir;
-      // The tiger greets every page from its title (napping, if it was); the
+      // Andrew greets every page from its title (napping, if it was); the
       // bug finds a new hiding place
-      if (c.kind !== 'tiger' && !isBug(c)) {
+      if (c.kind !== HERO && !isBug(c)) {
         c.side = side;
         const z = sides[side];
         c.x = z.a + fx_ * (z.b - z.a);
@@ -786,7 +780,7 @@ function home(c: Critter) {
     c.dir = c.side ? -1 : 1; // facing the column
     c.y = ledged ? ledge.h + 2 : vh * 0.25;
     if (ledged) c.asleep = true;
-  } else if (c.kind === 'tiger') {
+  } else if (c.kind === HERO) {
     // On the page's focal point in view: the title, else a subheading, else
     // the highest line of the content
     go(c, 'sit', rnd(3, 8));
@@ -798,13 +792,13 @@ function home(c: Critter) {
   } else if (isBug(c)) hide(c);
   else {
     // The season's walkers sit on the floor of their margin (or the ledge),
-    // and its fliers rest there; Andrew has the other margin
-    const dog = c.kind === 'andrew';
-    c.side = mode === 'margins' ? (dog ? session.sideA : 1 - session.sideA) : 0;
+    // and its fliers rest there; the cub has the other margin
+    const cub = c.kind === 'tiger';
+    c.side = mode === 'margins' ? (cub ? session.sideA : 1 - session.sideA) : 0;
     const zs = sides[c.side];
     go(c, style(c) === 'flutter' ? 'rest' : 'sit', rnd(2, 6));
     c.f = style(c) === 'flutter' ? 'rest' : 'sit';
-    c.x = zs.a + (zs.b - zs.a - c.w) * (dog ? 0.2 : c.side ? 0.3 : 0.7);
+    c.x = zs.a + (zs.b - zs.a - c.w) * (cub ? 0.2 : c.side ? 0.3 : 0.7);
     c.y = floorY - c.h;
     c.dir = c.side ? -1 : 1;
   }
@@ -813,7 +807,7 @@ function home(c: Critter) {
 
 function enter(c: Critter) {
   const ledged = mode === 'ledge';
-  if (c.kind === 'tiger') {
+  if (c.kind === HERO) {
     // Already on the title when the page settles, pleased to see you
     c.wait = 0.8;
     go(c, 'happy', 0.8);
@@ -824,7 +818,7 @@ function enter(c: Critter) {
     c.wait = ledged ? (ledgeSeen ? 0 : 1e9) : 1.4;
     c.fast = true;
     c.tx = c.x;
-    c.x = ledged ? (c.kind === 'andrew' ? -c.w : ledge.w) : c.side ? vw : -c.w; // (on the ledge Andrew's home is on the left)
+    c.x = ledged ? (c.kind === 'tiger' ? -c.w : ledge.w) : c.side ? vw : -c.w; // (on the ledge the cub's home is on the left)
     if (style(c) === 'flutter') (c.y = -c.h), (c.ty = floorY - c.h - 60), (c.next = T + 2), go(c, 'fly');
     else go(c, 'walk');
   } else if (!ledged) {
@@ -852,13 +846,13 @@ function fit(c: Critter) {
   if (c.kind === 'ghost' && mode === 'margins') c.y = clamp(c.y, 0, vh - c.h);
   else if (isBug(c)) return hide(c); // the terrain changed: somewhere new
   else if (style(c) && c.kind !== 'ghost') c.y = style(c) === 'flutter' && c.st !== 'rest' ? clamp(c.y, 0, floorY - c.h) : floorY - c.h;
-  else if (c.kind === 'tiger') {
+  else if (c.kind === HERO) {
     if (mode === 'ledge' && c.fast && c.pl === ground) return void ((c.pl = ground), (c.y = floorY - c.h));
     // Back onto whatever is now under its feet, or down it goes. Any plan
     // was made on the old terrain.
     if (c.resume !== 'happy') c.resume = '';
     skip = null;
-    if (/crouch|hop|climb/.test(c.st)) go(c, 'fall'), (c.pl = null);
+    if (/crouch|hop/.test(c.st)) go(c, 'fall'), (c.pl = null);
     if (!c.pl) return;
     let best: Plat | null = null;
     for (const p of plats) if (Math.abs(feet(p) - c.y - c.h) < 40 && c.x + c.w > p.l && c.x < p.r && (!best || Math.abs(feet(p) - c.y - c.h) < Math.abs(feet(best) - c.y - c.h))) best = p;
@@ -912,7 +906,7 @@ function lightsOut() {
   held = null;
   for (const c of cast) {
     if (c.st === 'rise' || c.st === 'hold' || c.st === 'sink') go(c, 'hide');
-    if (c.kind === 'tiger' && (!c.pl || /crouch|hop|climb|leap|fall|startled|lost|held/.test(c.st))) home(c);
+    if (c.kind === HERO && (!c.pl || /crouch|hop|leap|fall|startled|lost|held/.test(c.st))) home(c);
     bed(c, true);
   }
   fx = [];
@@ -937,12 +931,12 @@ function update(dt: number) {
   fx = fx.filter((f) => ((f.age += dt), (f.y += f.vy * dt), f.age < f.life));
 }
 
-// Does the tiger go with the page (on the text, or in the air over the
+// Does Andrew go with the page (on the text, or in the air over the
 // column) rather than with the window (held, or on or over a margin's floor)?
 const paged = (c: Critter) =>
-  isBug(c) ? mode !== 'none' : c.kind === 'tiger' && (mode === 'ledge' || (mode === 'margins' && c.st !== 'held' && (c.pl ? !!c.pl.d : !sides.some((z) => c.x + c.w / 2 > z.a && c.x + c.w / 2 < z.b))));
+  isBug(c) ? mode !== 'none' : c.kind === HERO && (mode === 'ledge' || (mode === 'margins' && c.st !== 'held' && (c.pl ? !!c.pl.d : !sides.some((z) => c.x + c.w / 2 > z.a && c.x + c.w / 2 < z.b))));
 
-// The tiger on the page scrolls with the page. Jellyfish read as deeper than
+// Andrew on the page scrolls with the page. Jellyfish read as deeper than
 // the text: they move a quarter of the scroll.
 function onScroll() {
   const d = scrollY - lastScroll;
@@ -962,7 +956,7 @@ function bed(c: Critter, now = false) {
     c.asleep = true;
     return;
   }
-  if (c.kind === 'tiger') {
+  if (c.kind === HERO) {
     go(c, 'nap');
     c.f = 'sleep1';
   } else if (isBug(c)) {
@@ -982,7 +976,7 @@ function rouse(c: Critter) {
   c.asleep = false;
   c.near = T;
   lastStim = T;
-  if (c.kind === 'tiger') startle(c);
+  if (c.kind === HERO) startle(c);
   else if (c.kind === 'jellyfish') (go(c, 'swim'), show(c, 'startle', 0.2));
   else if (c.kind === 'ghost') (go(c, 'float'), show(c, 'shy', 0.2), (c.a = 0.92), (c.next = T + 2));
   else if (isBug(c)) go(c, 'freeze');
@@ -1067,7 +1061,7 @@ const jellyfish: Step = (c, dt, night) => {
       if (T >= c.next && c.t < 0.6) pulse(c, 34, 0.2), (c.next = T + 0.25);
       if (c.t > 0.6) go(c, 'swim');
       break;
-    case 'bed': { // drifts to a spot above the floor the tiger naps on
+    case 'bed': { // drifts to a spot above the floor Andrew naps on
       const spot = bottom - 72 - c.h;
       c.f = 'drift';
       c.vx = c.vy = 0;
@@ -1174,8 +1168,8 @@ const ghost: Step = (c, dt, night) => {
         puff('heart', c.x + c.w / 2 - 2.5 * q, c.y - 7 * q, -24 / 0.9, 0.9);
       }
       return;
-    case 'stalkG': { // sneaking up on the napping tiger
-      const tg = find('tiger');
+    case 'stalkG': { // sneaking up on a napping Andrew
+      const tg = find(HERO);
       if (!tg || tg.st !== 'nap') return go(c, 'float');
       const right = tg.x + tg.w + 6 + c.w <= (mode === 'ledge' ? ledge.w : vw);
       if (glide(c, right ? tg.x + tg.w + 6 : tg.x - c.w - 6, tg.y + tg.h - c.h - 2, 60, dt)) {
@@ -1202,7 +1196,7 @@ const ghost: Step = (c, dt, night) => {
     case 'rise': // ledge visitor: peeks up from behind the footer rule
       c.y = ledge.h - (0.75 * c.h * Math.min(1, c.t / 1.5));
       if (c.t >= 1.5) {
-        const tg = find('tiger');
+        const tg = find(HERO);
         if (c.dur && tg && tg.st === 'nap') {
           go(c, 'booT');
           puff('boo', c.x + c.w / 2 - 6.5 * q, c.y - 7 * q, 0, 0.6);
@@ -1243,7 +1237,7 @@ const ghost: Step = (c, dt, night) => {
   }
 };
 
-const tiger: Step = (c, dt, night) => {
+const hero: Step = (c, dt, night) => {
   const k = q / 3; // speeds and gravity grow with the art
   const p = c.pl;
   const lo = p ? p.l : 0;
@@ -1300,7 +1294,7 @@ const tiger: Step = (c, dt, night) => {
     c.away = c.st === 'lost' || ((c.y + c.h < vt || c.y > vb) && /^(sit|walk|nap|happy|chase|stalk)$/.test(c.st)) ? c.away + dt : 0;
     if (c.away > (c.st === 'nap' ? 8 : 1.2)) return drop(c);
   }
-  if (c.st !== 'climb') c.tf = c.dir < 0 ? 1 : 0;
+  c.tf = c.dir < 0 ? 1 : 0;
   switch (c.st) {
     case 'walk': {
       c.f = step(0.17);
@@ -1311,16 +1305,6 @@ const tiger: Step = (c, dt, night) => {
       stand();
       if (Math.abs(c.tx - c.x) < 1) {
         c.fast = false;
-        if (c.resume === 'climb') {
-          // Onto the wall: head up, claws in
-          c.dir = c.cx > c.x ? 1 : -1;
-          c.x = c.cx;
-          c.y = f - c.w;
-          c.pl = null;
-          c.tf = c.ct;
-          c.u = 0;
-          return (c.resume = ''), go(c, 'climb');
-        }
         if (c.resume === 'jump' || c.resume === 'drop') {
           c.resume = '';
           face(c.cx + c.w / 2);
@@ -1342,25 +1326,6 @@ const tiger: Step = (c, dt, night) => {
       c.f = 'leap';
       if (air(1100)) go(c, 'land', 0.12), (c.f = 'crouch');
       return;
-    case 'climb': { // up the side of the text, or of the screen: hand over hand
-      const B = c.to!;
-      // Ten frames a second, rising a few sprite px with each so a paw on
-      // the wall stays where it was planted
-      const n = Math.floor(c.t * 10);
-      c.f = CLIMB.cycle[n % CLIMB.cycle.length];
-      if (n > c.u) (c.y -= (n - c.u) * CLIMB.rise * q), (c.u = n);
-      if (c.y + c.w <= feet(B)) {
-        // Over the top, facing back the way it came
-        c.pl = B;
-        c.dir = -c.dir;
-        c.tf = c.dir < 0 ? 1 : 0;
-        c.x = clamp(c.dir < 0 ? B.r - c.w : B.l, B.l, B.r - c.w);
-        c.y = feet(B) - c.h;
-        go(c, 'land', 0.15);
-        c.f = 'crouch';
-      }
-      return;
-    }
     case 'chase':
       c.f = step(0.09);
       face(ptr.x);
@@ -1389,7 +1354,7 @@ const tiger: Step = (c, dt, night) => {
         face(ptr.x);
       }
       if (c.t >= c.dur) {
-        // As high as what it's after (the pointer, a bug), from just over its own height up to five times it
+        // As high as what he's after (the pointer, a bug), from just over his own height up to five times it
         const bug = prey;
         const aim = c.hunt === 0 ? ptr.y : c.hunt === 1 && bug ? bug.y + bug.h / 2 : f;
         const g = 1100 * k;
@@ -1430,7 +1395,7 @@ const tiger: Step = (c, dt, night) => {
       c.f = 'startled';
       if (air(1100) && c.t >= c.dur) go(c, 'sit', 1.5), (c.near = T);
       return;
-    case 'held': // scruffed: limp, eyes shut
+    case 'held': // picked up: limp, eyes shut
       c.f = 'walk1';
       c.pl = null;
       c.tx = clamp(c.tx, vl, vr - c.w);
@@ -1442,7 +1407,7 @@ const tiger: Step = (c, dt, night) => {
       if (c.vx) c.dir = Math.sign(c.vx);
       c.vx *= 1 - 0.3 * dt;
       if (air(1400)) {
-        // Always lands on its feet
+        // Always lands on his feet
         go(c, 'land', 0.12);
         c.f = 'crouch';
         c.resume = 'happy';
@@ -1485,9 +1450,9 @@ const feet = (p: Plat) => p.y - p.d * scrollY;
 const view = () => (mode === 'ledge' ? [scrollX - ledge.x, scrollY - ledge.y, scrollX - ledge.x + vw, scrollY - ledge.y + vh] : [0, 0, vw, vh]);
 // The floor of a margin, which stays put in the window
 const floor = (p: Plat) => mode === 'margins' && !p.d;
-// In view, with room for the tiger above
-const seen = (p: Plat) => floor(p) || (feet(p) - view()[1] >= CAST.tiger.frames.sit.length * q && feet(p) - view()[1] <= vh - 2);
-// A world y on the page's sprite-pixel grid, which the tiger's canvas shares
+// In view, with room for Andrew above
+const seen = (p: Plat) => floor(p) || (feet(p) - view()[1] >= CAST[HERO].frames.sit.length * q && feet(p) - view()[1] <= vh - 2);
+// A world y on the page's sprite-pixel grid, which Andrew's canvas shares
 const grid = (y: number) => (mode === 'ledge' ? Math.floor((y + ledge.y) / q) * q - ledge.y : Math.floor(y / q) * q);
 
 // Is the world point (x, y) on text or a picture, give or take pad px? A
@@ -1498,64 +1463,30 @@ const overInk = (x: number, y: number, pad = 2) => {
   return ink.some((b) => x + ox > b[0] - pad && x + ox < b[2] + pad && y + oy > b[1] - pad && y + oy < b[3] + pad);
 };
 
-// Where the tiger can go from here: any place in view a jump away (up to
-// five heights up, any distance down, across a gap of up to three lengths),
-// or a place above that ends flush with this one, up the side of the text
-// between them.
-function ways(c: Critter): Way[] {
+// Where Andrew can go from here: any place in view a jump away (up to five
+// heights up, any distance down, across a gap of up to three lengths)
+function ways(c: Critter): Plat[] {
   const A = c.pl!;
-  const out: Way[] = [];
-  for (const B of plats) {
-    if (B === A || !seen(B)) continue;
-    const up = feet(A) - feet(B);
-    // Up to five heights up (a cat's jump), any distance down; from the floor
-    // of a margin, one big leap back onto the page
-    if (!floor(A) ? Math.max(B.l - A.r, A.l - B.r) <= 3 * c.w && up <= 5 * c.h : !floor(B) && Math.abs(B.l + B.r - A.l - A.r) < 1000) out.push([B, -1, 0]);
-    if (up > c.h && !floor(A) && !floor(B))
-      for (const s of [1, -1]) {
-        // A climbing tiger is c.h wide; it needs a clear strip beside the text
-        let x = s > 0 ? Math.max(A.r, B.r) + 2 : Math.min(A.l, B.l) - 2 - c.h;
-        for (let pass = 0; pass < 2; pass++)
-          for (const b of ink) if (b[3] > B.y - c.w && b[1] < A.y && b[2] > x && b[0] < x + c.h) x = s > 0 ? b[2] + 2 : b[0] - 2 - c.h;
-        const wall = s > 0 ? x : x + c.h;
-        const [vl, , vr] = view();
-        // (it may hang a little over the edge of the window, as on a phone)
-        if (x >= vl - 0.25 * c.h && x + c.h <= vr + 0.25 * c.h && Math.abs((s > 0 ? A.r : A.l) - wall) < 40 && Math.abs((s > 0 ? B.r : B.l) - wall) < 40) out.push([B, x, s > 0 ? 5 : 4]);
-      }
-    // On a phone the edges of the screen are walls too: up the side of the
-    // window from the end of one line to the end of another
-    if (up > c.h && mode === 'ledge')
-      for (const s of [1, -1]) {
-        const [vl, , vr] = view();
-        const x = s > 0 ? vr - c.h : vl;
-        const end = s > 0 ? x : x + c.h; // where the lines it climbs between should end
-        if (Math.abs((s > 0 ? A.r : A.l) - end) < 40 && Math.abs((s > 0 ? B.r : B.l) - end) < 40) out.push([B, x, s > 0 ? 4 : 5]);
-      }
-  }
-  return out;
+  // From the floor of a margin, one big leap back onto the page
+  return plats.filter((B) => B !== A && seen(B) && (!floor(A) ? Math.max(B.l - A.r, A.l - B.r) <= 3 * c.w && feet(A) - feet(B) <= 5 * c.h : !floor(B) && Math.abs(B.l + B.r - A.l - A.r) < 1000));
 }
 
-// A climb when there is one, and onward: up the page until it nears the top
-// of the window, then back down until it nears the bottom
-function choose(c: Critter, ws: Way[]) {
+// Onward: up the page until he nears the top of the window, then back down
+// until he nears the bottom
+function choose(c: Critter, ps: Plat[]) {
   const f = feet(c.pl!) - view()[1];
   if (f < vh * 0.35) c.up = false;
   if (f > vh * 0.75) c.up = true;
-  const wt = ws.map(([B, , turn]) => ((turn ? 3 : 1) * ((feet(B) < feet(c.pl!)) === c.up ? 4 : 1)) / (1 + Math.abs(B.l + B.r - 2 * c.x) / 600));
+  const wt = ps.map((B) => ((feet(B) < feet(c.pl!)) === c.up ? 4 : 1) / (1 + Math.abs(B.l + B.r - 2 * c.x) / 600));
   let r = Math.random() * wt.reduce((a, b) => a + b, 0);
-  return ws.find((_, i) => (r -= wt[i]) < 0) || null;
+  return ps.find((_, i) => (r -= wt[i]) < 0) || null;
 }
 
 // Walk to where the move starts; the walk step sets off from there
-function plan(c: Critter, [B, x, turn]: Way) {
+function plan(c: Critter, B: Plat) {
   const A = c.pl!;
   c.to = B;
-  if (turn) {
-    c.cx = x;
-    c.ct = turn;
-    c.tx = x > A.l ? A.r - c.w : A.l;
-    c.resume = 'climb';
-  } else if (feet(B) > feet(A) && Math.max(B.l - A.r, A.l - B.r) < 0) {
+  if (feet(B) > feet(A) && Math.max(B.l - A.r, A.l - B.r) < 0) {
     // Down to somewhere underneath: off the end that B reaches past
     const s = B.r - A.r > A.l - B.l ? 1 : -1;
     c.tx = s > 0 ? A.r - c.w : A.l;
@@ -1603,7 +1534,7 @@ function drop(c: Critter) {
   else (c.y = vb + 4), hop(c, c.x, p);
 }
 
-// Put the tiger on the place in view nearest the window point (x, y)
+// Put Andrew on the place in view nearest the window point (x, y)
 function place(c: Critter, x: number, y: number) {
   let best: Plat | null = null;
   let bd = Infinity;
@@ -1617,7 +1548,7 @@ function place(c: Critter, x: number, y: number) {
   c.y = grid(best.y - c.h) - best.d * scrollY;
 }
 
-// Can the tiger get at this bug? Somewhere near, low enough to pounce at.
+// Can Andrew get at this bug? Somewhere near, low enough to pounce at.
 const reach = (tg: Critter, bug: Critter) => {
   if (!tg.pl || (bug.st !== 'crawl' && bug.st !== 'rest')) return false;
   const f = feet(tg.pl);
@@ -1834,23 +1765,23 @@ const flutter: Step = (c, dt, night) => {
 
 // Which way of getting about each critter has
 const stepOf = (c: Critter): Step =>
-  c.kind === 'jellyfish' ? jellyfish : c.kind === 'tiger' ? tiger : isBug(c) ? bug : c.kind === 'ghost' ? ghost : style(c) === 'flutter' ? flutter : walker;
+  c.kind === 'jellyfish' ? jellyfish : c.kind === HERO ? hero : isBug(c) ? bug : c.kind === 'ghost' ? ghost : style(c) === 'flutter' ? flutter : walker;
 
 
 
 // What happens between critters, with nobody touching anything
 function social(night: boolean) {
   const g = find('ghost');
-  const tg = find('tiger');
+  const tg = find(HERO);
   if (night || !tg) return;
   const near = cast.find((b) => isBug(b) && reach(tg, b));
-  // The ghost sneaks up on the napping tiger and boos it, now and then
+  // The ghost sneaks up on a napping Andrew and boos him, now and then
   if (mode === 'margins' && g && g.st === 'float' && tg.st === 'nap' && tg.t > 8 && T - lastStim > 5 && T - lastBoo > 90 && boos < 2) {
     go(g, 'stalkG');
     lastBoo = T;
     boos++;
   }
-  // The tiger hunts a bug that's close, and always misses
+  // Andrew hunts a bug that's close, and always misses
   if (near && !tg.fast && !tg.resume && (tg.st === 'sit' || tg.st === 'walk') && T - lastHunt > 8) {
     prey = near;
     go(tg, 'stalk');
@@ -1866,7 +1797,7 @@ function social(night: boolean) {
     v.asleep = false;
     v.y = ledge.h;
     v.a = v.kind === 'ghost' ? 0.92 : 1;
-    // Beside a napping tiger, the ghost comes up to boo it
+    // Beside a napping Andrew, the ghost comes up to boo it
     const boo = v.kind === 'ghost' && tg.st === 'nap' && tg.pl === ground;
     v.x = boo ? clamp(tg.x + tg.w + 6, 0, ledge.w - v.w) : tg.x < ledge.w / 2 ? rnd(0.6, 0.85) * (ledge.w - v.w) : rnd(0.15, 0.4) * (ledge.w - v.w);
     v.dir = v.x > tg.x ? -1 : 1;
@@ -1892,9 +1823,7 @@ function hit(x: number, y: number, touch: boolean) {
     if (!visible(c) || fade(c) < 1) continue;
     const top = c.y + c.by;
     if (touch) {
-      const w = c.st === 'climb' ? c.h : c.w; // a climber is on its side
-      const h = c.st === 'climb' ? c.w : c.h;
-      if (x > c.x - 14 && x < c.x + w + 14 && y > top - 14 && y < top + h + 14) return c;
+      if (x > c.x - 14 && x < c.x + c.w + 14 && y > top - 14 && y < top + c.h + 14) return c;
       continue;
     }
     const gx = Math.floor((x - c.x) / q);
@@ -1908,11 +1837,11 @@ function hit(x: number, y: number, touch: boolean) {
 // Moving the pointer in the critters' own space counts as company; reading
 // with the pointer parked over the text does not.
 function inTheirSpace(cx: number, cy: number, mouse = true) {
-  // In the column, open page near a critter counts (for the tiger, as far as it pounces)
+  // In the column, open page near a critter counts (for Andrew, as far as he pounces)
   const [x, y] = toWorld(cx, cy);
   const near = (c: Critter) =>
-    c.kind === 'tiger' ? Math.abs(x - c.x - c.w / 2) < 260 && y > c.y - 160 && y < c.y + c.h + 40 : x > c.x - 60 && x < c.x + c.w + 60 && y > c.y - 60 && y < c.y + c.h + 60;
-  const company = mouse && !overInk(x, y, 7) && cast.some((c) => visible(c) && fade(c) === 1 && (mode === 'margins' || paged(c)) && near(c)); // (on a phone, the tiger and the bugs are out on the page)
+    c.kind === HERO ? Math.abs(x - c.x - c.w / 2) < 260 && y > c.y - 160 && y < c.y + c.h + 40 : x > c.x - 60 && x < c.x + c.w + 60 && y > c.y - 60 && y < c.y + c.h + 60;
+  const company = mouse && !overInk(x, y, 7) && cast.some((c) => visible(c) && fade(c) === 1 && (mode === 'margins' || paged(c)) && near(c)); // (on a phone, Andrew and the bugs are out on the page)
   if (mode === 'margins') return cx < col.l || cx >= col.r || company;
   return (x > -40 && x < ledge.w + 40 && y > -40 && y < ledge.h + 40) || company;
 }
@@ -2023,7 +1952,7 @@ function onUp(e: PointerEvent) {
     if (sp < 300) vx = vy = 0;
     c.vx = vx;
     c.vy = vy;
-    go(c, c.kind === 'tiger' ? 'fall' : 'thrown');
+    go(c, c.kind === HERO ? 'fall' : 'thrown');
     lastStim = T;
     return wake();
   }
@@ -2035,8 +1964,8 @@ function onUp(e: PointerEvent) {
   const sel = getSelection();
   if (sel && !sel.isCollapsed) return;
   if (d.c) return poke(d.c);
-  // A tap on open page near what the tiger stands on: it pounces there
-  const tg = find('tiger');
+  // A tap on open page near what Andrew stands on: he pounces there
+  const tg = find(HERO);
   const p = tg?.pl;
   if (touch && tg && p && !reduced && onCanvas(x, y) && y > feet(p) - (mode === 'ledge' ? 140 : tg.h + 20) && y < feet(p) + 20 && x > p.l - 20 && x < p.r + 20 && !overInk(x, y, 7)) {
     if (tg.asleep || tg.st === 'nap') return rouse(tg), wake();
@@ -2061,7 +1990,7 @@ function poke(c: Critter) {
     if (isBug(c)) return found(c);
     c.pose = 'happy';
     c.poseTo = Infinity;
-    if (c.kind === 'tiger') puff('heart', c.x + c.w / 2 - 2.5 * q, c.y - 6 * q, 0, 1e9);
+    if (c.kind === HERO) puff('heart', c.x + c.w / 2 - 2.5 * q, c.y - 6 * q, 0, 1e9);
     draw();
     setTimeout(() => {
       c.poseTo = 0;
@@ -2088,10 +2017,10 @@ function poke(c: Critter) {
     puff('boo', c.x + c.w / 2 - 6.5 * q, c.y + c.by - 7 * q, 0, 0.6);
     if (mode === 'ledge') go(c, 'sink'), show(c, 'boo', 0.5);
     else go(c, 'boo');
-  } else if (c.kind === 'tiger') {
+  } else if (c.kind === HERO) {
     if (wasAsleep) startle(c);
-    // Not mid-move: a jump, a climb or a fall carries on
-    else if (c.pl && !/crouch|hop|climb|leap|fall|startled/.test(c.st)) {
+    // Not mid-move: a jump or a fall carries on
+    else if (c.pl && !/crouch|hop|leap|fall|startled/.test(c.st)) {
       c.resume = '';
       go(c, 'happy', 0.9);
       puff('heart', c.x + c.w / 2 - 2.5 * q, c.y - 6 * q, -24 / 0.9, 0.9);
@@ -2134,7 +2063,7 @@ function hover(c: Critter | null) {
 }
 
 const label = (c: Critter) =>
-  `${NAMES[c.kind]}\n${c.asleep ? (c.kind === 'tiger' ? 'NAPPING' : 'ASLEEP') : c.kind === 'jellyfish' && frameOf(c) === 'pulse' ? 'PULSING' : style(c) && c.kind !== 'ghost' && c.st !== 'held' ? IDLE_WORD[c.kind] : WORDS[c.st] || IDLE_WORD[c.kind]}${c.rare ? ' · RARE' : ''}`;
+  `${NAMES[c.kind]}\n${c.asleep ? (c.kind === HERO ? 'NAPPING' : 'ASLEEP') : c.kind === 'jellyfish' && frameOf(c) === 'pulse' ? 'PULSING' : style(c) && c.kind !== 'ghost' && c.st !== 'held' ? IDLE_WORD[c.kind] : WORDS[c.st] || IDLE_WORD[c.kind]}${c.rare ? ' · RARE' : ''}`;
 
 // The tag beside a critter, in the site's label style. Always in open space:
 // inside the ledge, or in the window clear of every line of text and
@@ -2169,12 +2098,12 @@ function placeTag() {
   }
   const [tw, th] = tagSize;
   const ledged = mode === 'ledge';
-  // (on a phone the tiger and the bug are out on the page; the others stay in the ledge)
+  // (on a phone Andrew and the bug are out on the page; the others stay in the ledge)
   const [vl, vt, vr, vb] = ledged && !paged(c) ? [0, 0, ledge.w, ledge.h] : view();
   const ox = ledged ? 0 : scrollX; // to the ink's coordinates
   const oy = ledged ? 0 : scrollY;
-  const w = c.st === 'climb' ? c.h : c.w; // a climber is turned on its side
-  const h = c.st === 'climb' ? c.w : c.h;
+  const w = c.w;
+  const h = c.h;
   const top = c.y + c.by;
   // Above, below, right, left: the first that fits and covers no text
   const spots = visible(c) && tw < vr - vl - 8 ? [[c.x + w / 2 - tw / 2, top - th - 8], [c.x + w / 2 - tw / 2, top + h + 8], [c.x + w + 6, top], [c.x - tw - 6, top]] : [];
@@ -2200,7 +2129,7 @@ function placeTag() {
 
 function draw() {
   // The page canvas slides up by the scroll's remainder of a sprite pixel,
-  // so its grid and the page's stay one: the tiger never shimmers against the
+  // so its grid and the page's stay one: Andrew never shimmers against the
   // text as the page scrolls. Everything else keeps still on the window canvas.
   const page = canvases[1] || null;
   if (page && mode === 'margins') {
@@ -2225,8 +2154,8 @@ function draw() {
       if (dark) add(sprite(c, true), c.x, y, (T < c.glowTo ? 0.38 : c.kind === 'jellyfish' ? 0.16 : 0.12) * a);
       add(sprite(c), c.x, y, a);
       if (c.asleep && !isBug(c)) {
-        const zx = c.kind === 'tiger' ? c.x + (c.dir > 0 ? c.w - 5 * q : 0) : c.x + c.w - 2 * q;
-        add(glyph('z'), clamp(zx, q, (mode === 'ledge' ? ledge.w : vw) - 6 * q), c.y - (c.kind === 'tiger' ? q : 6 * q), 1);
+        const zx = c.kind === HERO ? c.x + (c.dir > 0 ? c.w - 5 * q : 0) : c.x + c.w - 2 * q;
+        add(glyph('z'), clamp(zx, q, (mode === 'ledge' ? ledge.w : vw) - 6 * q), c.y - (c.kind === HERO ? q : 6 * q), 1);
       }
     }
     if ((cv === page) === (mode === 'ledge')) for (const f of fx) add(glyph(f.g), f.x, f.y, f.age < f.life / 2 ? 1 : 2 * (1 - f.age / f.life));
