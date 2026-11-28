@@ -1,13 +1,12 @@
 // Checks the critters' pixel art (src/lib/critters/sprites.ts), so a broken
 // drawing fails the build instead of rendering as a smear:
-//   - every frame of a critter has the same width and height, 6 to 18 px
+//   - every frame of a critter has the same width and height, 6 to 32 px
 //   - every row of a frame is that width
 //   - every pixel character is in the palette, and every palette key is used
 //   - every colour is a theme token or a 'light:#rrggbb|dark:#rrggbb' pair
 //   - every variant key replaces a key the base palette has
-//   - the tiger's climb cycle names its frames and rises a whole 1 to 4 px a frame
-//   - every seasonal critter, Andrew and every bug is drawn, with the frames its way of moving needs
-import { CAST, VARIANTS, GLYPHS, CLIMB, SEASONAL, FRIENDS, BUGS } from '../src/lib/critters/sprites.ts';
+//   - Andrew, every seasonal critter, the cub and every bug is drawn, with the frames its way of moving needs
+import { CAST, VARIANTS, GLYPHS, SEASONAL, FRIENDS, BUGS } from '../src/lib/critters/sprites.ts';
 
 const TOKENS = new Set(['fg', 'muted', 'accent', 'bg', 'sunk']);
 const PAIR = /^light:#[0-9a-f]{6}\|dark:#[0-9a-f]{6}$/i;
@@ -46,7 +45,7 @@ function checkFrames(name, { palette, frames }, sizeRange) {
 
 let frames = 0;
 for (const [name, critter] of Object.entries(CAST)) {
-  checkFrames(name, critter, [6, 18]);
+  checkFrames(name, critter, [6, 32]);
   frames += Object.keys(critter.frames).length;
 }
 checkFrames('glyphs', GLYPHS);
@@ -55,10 +54,11 @@ for (const [name, v] of Object.entries(VARIANTS)) {
   for (const key of Object.keys(v.palette)) if (!(key in (CAST[name]?.palette ?? {}))) errors.push(`variant ${name}: "${key}" is not in the ${name} palette`);
 }
 
-for (const f of CLIMB.cycle) if (!(f in CAST.tiger.frames)) errors.push(`climb cycle: "${f}" is not a tiger frame`);
-if (!Number.isInteger(CLIMB.rise) || CLIMB.rise < 1 || CLIMB.rise > 4) errors.push(`climb rise: ${CLIMB.rise} should be a whole 1 to 4 px`);
+// Andrew roams the page: he walks, sits, wags, play-bows, leaps, startles and naps
+for (const f of ['walk1', 'walk2', 'sit', 'sitFlick', 'happy', 'crouch', 'crouch2', 'leap', 'startled', 'sleep1', 'sleep2'])
+  if (!(f in (CAST.andrew?.frames ?? {}))) errors.push(`andrew: needs a "${f}" frame to roam the page`);
 
-const NEEDS = { float: ['hem0', 'happy', 'sleep'], walk: ['walk1', 'walk2', 'sit', 'sit2', 'happy', 'sleep'], hop: ['hop1', 'hop2', 'sit', 'sit2', 'happy', 'sleep'], flutter: ['fly1', 'fly2', 'rest', 'rest2', 'happy', 'sleep'] };
+const NEEDS = { float: ['hem0', 'happy', 'sleep'], walk: ['walk1', 'walk2', 'sit', 'happy', 'sleep'], hop: ['hop1', 'hop2', 'sit', 'happy', 'sleep'], flutter: ['fly1', 'fly2', 'rest', 'happy', 'sleep'] };
 for (const [name, { style }] of Object.entries({ ...SEASONAL, ...FRIENDS })) {
   if (!CAST[name]) errors.push(`${name}: not drawn`);
   else for (const f of NEEDS[style]) if (!(f in CAST[name].frames)) errors.push(`${name}: a ${style} critter needs a "${f}" frame`);

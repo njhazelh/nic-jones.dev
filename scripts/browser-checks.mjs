@@ -3,7 +3,7 @@
 //      critters have started (so their switch is scanned). Fails on any
 //      violation, and on any console error or uncaught exception.
 //   2. The critters (src/lib/critters) stay decoration: with JavaScript off a
-//      page is unchanged, no word sits under a critter at rest (the tiger
+//      page is unchanged, no word sits under a critter at rest (Andrew
 //      stands on the text, never in front of it), they keep still under
 //      reduced motion and they never print.
 //   3. With --pdf, prints /resume/ to dist/resume.pdf.
@@ -52,7 +52,7 @@ for (const colorScheme of ['light', 'dark']) {
 
 // Words with a drawn critter pixel over them (there should be none). A word
 // is measured from the top of its tallest letters to the bottom of its
-// descenders, which is the space the tiger keeps clear when it stands on a line.
+// descenders, which is the space Andrew keeps clear when he stands on a line.
 const wordsUnderCritters = (page) =>
   page.evaluate(() => {
     const pen = document.createElement('canvas').getContext('2d');
