@@ -110,7 +110,8 @@ const WORDS: Record<string, string> = {
 const TOKENS: Record<string, string> = { fg: '--fg', muted: '--fg-muted', accent: '--accent', bg: '--bg', sunk: '--bg-sunk' };
 // A press on any of these is the page's, never a critter's
 const IGNORE = 'a,button,input,select,textarea,label,summary,[tabindex],[contenteditable]';
-const BLINKS = /^(drift|hem|walk|sit)/;
+const BLINKS = /^(drift|hem|walk|sit|rest|hop)/;
+const EYE = /[ei]/;
 const BEDTIME = 60;
 
 const root = document.documentElement;
@@ -379,7 +380,7 @@ function measure() {
   col = { l: cl, r: cr };
   if (room >= 120) {
     mode = 'margins';
-    scale(room >= 200 ? 4 : room >= 150 ? 3.5 : 3);
+    scale(room >= 200 ? 3.5 : room >= 150 ? 3 : 2.5);
     sides = [
       { a: 6, b: cl - 16, wall: r.left },
       { a: cr + 16, b: vw - 6, wall: r.right },
@@ -606,7 +607,8 @@ const colour = (v: string) => (v.includes('|') ? (dark ? v.split('|')[1] : v.spl
 // 1 mirrored, 2 upside down, 3 turned right, 4 turned left, 5 mirrored and
 // turned right. A tiger drawn facing right climbs a wall on its right at 4,
 // and on its left at 5.
-// A blink closes eyes: each 'e' takes the pixel above it.
+// A blink closes eyes: every row of an eye ('e', with its highlight 'i') but
+// the bottom one, which stays as the lid, takes the colour above the eye.
 function pixel(grid: string[], tf: number, blink: boolean, x: number, y: number) {
   const gw = grid[0].length;
   const gh = grid.length;
@@ -614,8 +616,9 @@ function pixel(grid: string[], tf: number, blink: boolean, x: number, y: number)
   if (x < 0 || y < 0 || x >= (turned ? gh : gw) || y >= (turned ? gw : gh)) return '.';
   const sx = tf === 1 ? gw - 1 - x : tf === 3 ? y : tf > 3 ? gw - 1 - y : x;
   const sy = tf === 2 ? gh - 1 - y : tf === 3 || tf === 5 ? gh - 1 - x : tf === 4 ? x : y;
-  const ch = grid[sy][sx];
-  return blink && ch === 'e' && sy ? grid[sy - 1][sx] : ch;
+  let t = sy;
+  if (blink && EYE.test(grid[sy][sx]) && EYE.test(grid[sy + 1]?.[sx] ?? '')) while (t && EYE.test(grid[t][sx])) t--;
+  return grid[t][sx];
 }
 
 // Sprites are drawn once per theme into small canvases with a one-pixel
@@ -1759,7 +1762,7 @@ const walker: Step = (c, dt, night) => {
     default: // sit, looking at a pointer that comes near
       if (night) return bed(c);
       c.y = y0;
-      c.f = T < c.blinkTo ? 'sit2' : 'sit';
+      c.f = 'sit';
       if (ptr.on && Math.abs(ptr.x - c.x - c.w / 2) < 160 && Math.abs(ptr.y - c.y) < 160) c.dir = ptr.x > c.x + c.w / 2 ? 1 : -1;
       if (c.t > c.dur) {
         let x = rnd(lo, hi);
@@ -1797,7 +1800,7 @@ const flutter: Step = (c, dt, night) => {
     case 'rest':
       c.y = y0;
       c.vx = c.vy = 0;
-      c.f = T < c.blinkTo ? 'rest2' : 'rest';
+      c.f = 'rest';
       if (night) return bed(c, true);
       if (near || c.t > c.dur) go(c, 'fly'), (c.next = T);
       return;
