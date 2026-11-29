@@ -3,8 +3,9 @@
 //      critters have started (so their switch is scanned). Fails on any
 //      violation, and on any console error or uncaught exception.
 //   2. The critters (src/lib/critters) stay decoration: with JavaScript off a
-//      page is unchanged, no word sits under a critter at rest (Andrew
-//      stands on the text, never in front of it), they keep still under
+//      page is unchanged, no word sits under a critter at rest, whichever
+//      one the session has (Andrew stands on the text, never in front of
+//      it), they keep still under
 //      reduced motion and they never print.
 //   3. With --pdf, prints /resume/ to dist/resume.pdf.
 // Needs `playwright` and `axe-core`, installed in CI with --no-save so they
@@ -89,6 +90,19 @@ const wordsUnderCritters = (page) =>
     return [...hits];
   });
 
+// Start the session with the critter one() picks for this number
+const PICKS = [0, 0.3, 0.6, 0.9];
+const seed = (page, pick) =>
+  page.addInitScript((pick) => sessionStorage.setItem('critters:world', JSON.stringify({ v: 3, sideA: 0, rare: [false, false], pick })), pick);
+const clear = async (page, label) => {
+  for (const where of ['top', 'bottom']) {
+    if (where === 'bottom') await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(300);
+    const hits = await wordsUnderCritters(page);
+    if (hits.length) fail(`${label} (${where}): words under a critter: ${hits.slice(0, 3).join(' | ')}`);
+  }
+};
+
 for (const path of PAGES) {
   // JavaScript off: no trace of the critters, and the same words on the page
   const off = await browser.newPage({ javaScriptEnabled: false });
@@ -98,18 +112,25 @@ for (const path of PAGES) {
   if ((await off.evaluate(() => getComputedStyle(document.querySelector('.critters-toggle')).display)) !== 'none') fail(`${path}: the Critters switch shows with JavaScript off`);
   await off.close();
 
-  // Under reduced motion every critter is at rest, so where they stand is fixed
+  // Under reduced motion every critter is at rest, so where they stand is
+  // fixed. Each session has one critter; PICKS seeds the session so every one
+  // of them is checked (Andrew first, see one() in the engine).
   for (const [width, height] of [[1280, 720], [1440, 900], [375, 812]]) {
+    for (const pick of PICKS.slice(1)) {
+      const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+      watch(page, `${width}px ${path} pick ${pick}`);
+      await seed(page, pick);
+      await page.goto(BASE + path, { waitUntil: 'networkidle' });
+      await started(page);
+      await clear(page, `${width}px ${path} pick ${pick}`);
+      await page.close();
+    }
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
     watch(page, `${width}px ${path}`);
+    await seed(page, PICKS[0]);
     await page.goto(BASE + path, { waitUntil: 'networkidle' });
     await started(page);
-    for (const where of ['top', 'bottom']) {
-      if (where === 'bottom') await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await page.waitForTimeout(300);
-      const hits = await wordsUnderCritters(page);
-      if (hits.length) fail(`${width}px ${path} (${where}): words under a critter: ${hits.slice(0, 3).join(' | ')}`);
-    }
+    await clear(page, `${width}px ${path}`);
     if ((await page.evaluate(() => document.getElementById('main').innerText)) !== offText) fail(`${width}px ${path}: page text differs with JavaScript on`);
     await page.emulateMedia({ media: 'print' });
     if (!(await page.evaluate(() => [...document.querySelectorAll('canvas.critters, .critter-tag')].every((el) => getComputedStyle(el).display === 'none')))) fail(`${width}px ${path}: critters would print`);

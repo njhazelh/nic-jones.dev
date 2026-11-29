@@ -5,8 +5,8 @@
 //   - every pixel character is in the palette, and every palette key is used
 //   - every colour is a theme token or a 'light:#rrggbb|dark:#rrggbb' pair
 //   - every variant key replaces a key the base palette has
-//   - Andrew, every seasonal critter, the cub and every bug is drawn, with the frames its way of moving needs
-import { CAST, VARIANTS, GLYPHS, SEASONAL, FRIENDS, BUGS } from '../src/lib/critters/sprites.ts';
+//   - Andrew, every seasonal critter and the cub is drawn, with the frames its way of moving needs
+import { CAST, VARIANTS, GLYPHS, SEASONAL, FRIENDS } from '../src/lib/critters/sprites.ts';
 
 const TOKENS = new Set(['fg', 'muted', 'accent', 'bg', 'sunk']);
 const PAIR = /^light:#[0-9a-f]{6}\|dark:#[0-9a-f]{6}$/i;
@@ -62,10 +62,6 @@ const NEEDS = { float: ['hem0', 'happy', 'sleep'], walk: ['walk1', 'walk2', 'sit
 for (const [name, { style }] of Object.entries({ ...SEASONAL, ...FRIENDS })) {
   if (!CAST[name]) errors.push(`${name}: not drawn`);
   else for (const f of NEEDS[style]) if (!(f in CAST[name].frames)) errors.push(`${name}: a ${style} critter needs a "${f}" frame`);
-}
-for (const name of Object.keys(BUGS)) {
-  if (!CAST[name]) errors.push(`${name}: not drawn`);
-  else for (const f of ['rest', 'walkA', 'walkB', 'flyA', 'flyB']) if (!(f in CAST[name].frames)) errors.push(`${name}: a bug needs a "${f}" frame`);
 }
 
 for (const e of errors) console.error(`error ${e}`);
