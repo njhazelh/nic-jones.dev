@@ -1,7 +1,6 @@
-// The critters: Andrew the Bernese mountain dog, a jellyfish, a tiger cub, a
-// bug hiding somewhere on the page, and a critter for the season or holiday
-// (a ghost in October). Decoration
-// only: every canvas is aria-hidden and painted under the page, so the text is
+// The critters: Andrew the Bernese mountain dog, a jellyfish, a tiger cub and
+// a critter for the season or holiday (a ghost in October), one of them a
+// session. Decoration only: every canvas is aria-hidden and painted under the page, so the text is
 // always on top. On wide screens two canvases cover the window. The jellyfish,
 // the cub and the season's critter keep to the margins; Andrew roams the text,
 // standing on the tops of lines, headings and rules wherever there is room
@@ -12,10 +11,10 @@
 // One canvas pixel is one sprite pixel; the browser scales each canvas up by a
 // whole number of device pixels, so the art stays sharp at any zoom or DPR.
 // Sprites live in ./sprites.ts. The colophon explains the why.
-import { CAST, VARIANTS, GLYPHS, SEASONAL, FRIENDS, BUGS, type Palette } from './sprites';
+import { CAST, VARIANTS, GLYPHS, SEASONAL, FRIENDS, type Palette } from './sprites';
 
 type Kind = keyof typeof CAST;
-// The one who lives on the page: starts on its title, hops from line to line, hunts the bug
+// The one who lives on the page: starts on its title, hops from line to line, chases the pointer
 const HERO = 'andrew' satisfies Kind;
 type Img = HTMLCanvasElement & { k: string };
 
@@ -50,11 +49,9 @@ interface Critter {
   near: number; // last time the pointer came within 200 px
   cool: number; // no pounce before this
   fast: boolean; // entering: moves at entrance speed, unclamped
-  hunt: number; // what this pounce is at: 0 the pointer, 1 a bug, 2 a tapped spot
-  path: number[]; // flight: x0 y0 cx cy x1 y1
-  u: number; // flight progress 0..1
+  hunt: number; // what this pounce is at: 0 the pointer, 2 a tapped spot
   resume: string; // Andrew's next move: 'jump' or 'drop' once he has walked into place, 'happy' after a fall
-  tf: number; // transform, see pixel()
+  tf: number; // 1 mirrored, see pixel()
   pl: Plat | null; // Andrew: what he stands on
   to: Plat | null; // Andrew: where he's jumping to
   cx: number; // Andrew: where a jump lands
@@ -94,15 +91,13 @@ interface Fx {
 
 const NAMES: Record<string, string> = { jellyfish: '01 JELLYFISH', andrew: '03 ANDREW' };
 const IDLE_WORD: Record<string, string> = { jellyfish: 'DRIFTING', andrew: 'SITTING' };
-for (const [k, v] of Object.entries(BUGS)) (NAMES[k] = '04 ' + v), (IDLE_WORD[k] = 'HIDING');
 for (const [k, v] of Object.entries(SEASONAL)) (NAMES[k] = '02 ' + v.name), (IDLE_WORD[k] = v.verb);
 for (const [k, v] of Object.entries(FRIENDS)) (NAMES[k] = '05 ' + v.name), (IDLE_WORD[k] = v.verb);
-const isBug = (c: Critter) => c.kind in BUGS;
 const style = (c: Critter) => ({ ...SEASONAL, ...FRIENDS } as Record<string, { style: string }>)[c.kind]?.style;
 const WORDS: Record<string, string> = {
-  held: 'HELD', shy: 'SHY', creep: 'CURIOUS', boo: 'BOO', booT: 'BOO', walk: 'WALKING', stalk: 'STALKING',
+  held: 'HELD', shy: 'SHY', creep: 'CURIOUS', boo: 'BOO', booT: 'BOO', walk: 'WALKING',
   wiggle: 'PLAYING', chase: 'CHASING', leap: 'POUNCING', happy: 'WAGGING', fall: 'FALLING', nap: 'NAPPING',
-  startled: 'STARTLED', freeze: 'FROZEN', fly: 'FLYING', found: 'FOUND', follow: 'FOLLOWING FOCUS', rest: 'RESTING',
+  startled: 'STARTLED', fly: 'FLYING', follow: 'FOLLOWING FOCUS', rest: 'RESTING',
 };
 const TOKENS: Record<string, string> = { fg: '--fg', muted: '--fg-muted', accent: '--accent', bg: '--bg', sunk: '--bg-sunk' };
 // A press on any of these is the page's, never a critter's
@@ -139,7 +134,7 @@ let dark = false;
 let mode: 'margins' | 'ledge' | 'none' = 'none';
 let vw = 0;
 let vh = 0;
-let q = 3; // CSS px per sprite px
+let q = 2; // CSS px per sprite px
 let floorY = 0; // where feet rest
 let sides: { a: number; b: number; wall: number }[] = []; // usable x range and the page edge, per margin
 let col = { l: 0, r: 0 }; // the column, rail included
@@ -147,7 +142,6 @@ let plats: Plat[] = [];
 let ink: number[][] = []; // l, t, r, b in document px: text and pictures, never to be stood in front of
 let skip: Plat | null = null; // where Andrew is stepping off, so he doesn't land back on it
 let ground: Plat | null = null; // the ledge's floor
-let prey: Critter | null = null; // the bug Andrew is after
 let ledge = { x: 0, y: 0, w: 0, h: 0 }; // document px
 let ledgeSeen = false;
 let ledgeVisible = false;
@@ -162,7 +156,6 @@ let lastStim = 0;
 let lastScroll = 0;
 let lastBoo = -1e9;
 let boos = 0;
-let lastHunt = 0;
 let nextVisit = 0;
 let visitor: Kind = 'ghost';
 let slow: number[] = [];
@@ -173,11 +166,8 @@ let ro: ResizeObserver | null = null;
 let io: IntersectionObserver | null = null;
 let tag: HTMLElement | null = null;
 let tagFor: Critter | null = null;
-let tagText = '';
 let tagSize = [0, 0];
 let tagTimer = 0;
-let foundTimer = 0;
-let tagHold = 0;
 let hoverC: Critter | null = null;
 let held: Critter | null = null;
 let down: { c: Critter | null; x: number; y: number; t: number; type: string; dx: number; dy: number } | null = null;
@@ -186,8 +176,8 @@ let pending = false;
 let session: {
   v: number; // record version; any other is ignored
   sideA: number;
-  rare: boolean[]; // tiger, jellyfish A, jellyfish B
-  bugs: number;
+  rare: boolean[]; // tiger, jellyfish
+  pick: number; // which critter this session has, 0..1 (see one())
   world?: { t: number; mode: string; list: number[][] };
 };
 
@@ -231,7 +221,10 @@ export function boot() {
     root.dataset.critters = 'off';
     return;
   }
-  // After the page has loaded and gone quiet, so nothing here competes with it
+  // On arrival, after the page has loaded and gone quiet, so nothing here
+  // competes with it. Later pages of a visit start as soon as the page is
+  // parsed: the critter was just on screen, and a gap reads as it vanishing.
+  if (continuing()) return document.readyState === 'loading' ? void document.addEventListener('DOMContentLoaded', () => start(), { once: true }) : start();
   const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(() => start(), { timeout: 2000 }) : setTimeout(start, 1200));
   if (document.readyState === 'complete') idle();
   else addEventListener('load', idle, { once: true });
@@ -262,7 +255,7 @@ function start(fresh = false) {
   doc('pointercancel', onUp);
   doc('focusin', onFocus);
   doc('focusout', () => (followEl = null));
-  doc('keydown', (e: KeyboardEvent) => e.key === 'Escape' && ((tagHold = 0), showTag(null)));
+  doc('keydown', (e: KeyboardEvent) => e.key === 'Escape' && showTag(null));
   doc('visibilitychange', () => (document.hidden ? halt() : wake()));
   root.addEventListener('pointerleave', () => ((ptr.on = false), hover(null)), passive);
   win('resize', later);
@@ -305,8 +298,6 @@ function stop() {
   tag?.remove();
   tag = tagFor = hoverC = held = null;
   clearTimeout(tagTimer);
-  clearTimeout(foundTimer);
-  tagHold = 0;
   cast = [];
   fx = [];
   root.style.cursor = '';
@@ -322,18 +313,35 @@ function load(): typeof session {
     /* a bad record is no record */
   }
   // A record from another version of this script, or a damaged one, is no record
-  const ok = s && s.v === 2 && (s.sideA === 0 || s.sideA === 1) && Array.isArray(s.rare) && s.rare.length === 3 && Number.isFinite(s.bugs);
-  if (!ok) return { v: 2, sideA: Math.random() < 0.5 ? 0 : 1, rare: [Math.random() < 1 / 40, Math.random() < 1 / 50, Math.random() < 1 / 50], bugs: 0 };
+  const ok = s && s.v === 4 && (s.sideA === 0 || s.sideA === 1) && Array.isArray(s.rare) && s.rare.length === 2 && s.pick >= 0 && s.pick < 1;
+  if (!ok) {
+    // Kept now, not at pagehide: turning the critters off and on again, or
+    // leaving with them off, must not roll a different critter
+    s = { v: 4, sideA: Math.random() < 0.5 ? 0 : 1, rare: [Math.random() < 1 / 40, Math.random() < 1 / 50], pick: Math.random() };
+    write(() => sessionStorage, 'critters:world', JSON.stringify(s));
+    return s;
+  }
   const w = s.world;
-  const entry = (e: unknown) => Array.isArray(e) && e.length === 5 && e.every(Number.isFinite) && (e[3] === 0 || e[3] === 1);
+  const entry = (e: unknown) => Array.isArray(e) && e.length === 7 && e.every(Number.isFinite) && (e[3] === 0 || e[3] === 1);
   if (w && !(Date.now() - w.t < 30 * 60e3 && Array.isArray(w.list) && w.list.every(entry))) delete s.world;
   return s;
 }
 
+// Is this a later page of a visit, with a critter to carry over?
+function continuing() {
+  try {
+    const s = JSON.parse(read(() => sessionStorage, 'critters:world') || 'null');
+    return !!(s && s.v === 4 && s.world && Date.now() - s.world.t < 30 * 60e3);
+  } catch {
+    return false;
+  }
+}
+
 // Written on pagehide (never unload, so the back/forward cache still works).
 // Positions are fractions of each critter's own zone, and Andrew's is his
-// place in the window, so the next page puts a napping Andrew back in the same
-// spot, on whatever is there.
+// place in the window, with his speed and whether he's in the air, so the next
+// page carries on from the same spot: a jump finishes there, and if the line
+// he stood on isn't there any more, he drops to whatever is below.
 function save() {
   if (!live || mode === 'none') return;
   const span = mode === 'margins' ? vh : ledge.h;
@@ -344,10 +352,11 @@ function save() {
       // Andrew is wherever he stood in the window (the bottom middle of what is drawn)
       if (c.kind === HERO) {
         const [vl, vt] = view();
-        return [+((c.x - vl + c.w / 2) / vw).toFixed(3), +((c.y - vt + c.h) / vh).toFixed(3), +(c.asleep || c.st === 'nap'), 0, c.dir];
+        const flying = AIR.test(c.st) && !c.fast;
+        return [+((c.x - vl + c.w / 2) / vw).toFixed(3), +((c.y - vt + c.h) / vh).toFixed(3), +(c.asleep || c.st === 'nap'), 0, c.dir, flying ? Math.round(c.vx / q) : 0, flying ? Math.round(c.vy / q) : 0];
       }
       const z = sides[c.side];
-      return [+((c.x - z.a) / Math.max(1, z.b - z.a)).toFixed(3), +(c.y / span).toFixed(3), +c.asleep, c.side, c.dir];
+      return [+((c.x - z.a) / Math.max(1, z.b - z.a)).toFixed(3), +(c.y / span).toFixed(3), +c.asleep, c.side, c.dir, 0, 0];
     }),
   };
   write(() => sessionStorage, 'critters:world', JSON.stringify(session));
@@ -375,7 +384,7 @@ function measure() {
   col = { l: cl, r: cr };
   if (room >= 120) {
     mode = 'margins';
-    scale(room >= 200 ? 3.5 : room >= 150 ? 3 : 2.5);
+    scale(room >= 200 ? 2 : 1.5);
     sides = [
       { a: 6, b: cl - 16, wall: r.left },
       { a: cr + 16, b: vw - 6, wall: r.right },
@@ -390,7 +399,7 @@ function measure() {
   const gap = Math.min(fr.top - main.getBoundingClientRect().bottom, 120);
   if (gap < 56) return;
   mode = 'ledge';
-  scale(2.5);
+  scale(1.5);
   const x = fr.left + parseFloat(fs.paddingLeft);
   const w = Math.floor((fr.right - parseFloat(fs.paddingRight) - x) / q) * q;
   const h = Math.floor(gap / q) * q;
@@ -598,20 +607,15 @@ const colour = (v: string) => (v.includes('|') ? (dark ? v.split('|')[1] : v.spl
 
 // --------------------------------------------------------------------- sprites
 
-// The character at (x, y) of a frame after a transform: 0 as drawn,
-// 1 mirrored, 2 upside down, 3 turned right, 4 turned left (the bugs crawl
-// along a line on their sides), 5 mirrored and turned right.
+// The character at (x, y) of a frame, mirrored when tf is 1.
 // A blink closes eyes: every row of an eye ('e', with its highlight 'i') but
 // the bottom one, which stays as the lid, takes the colour above the eye.
 function pixel(grid: string[], tf: number, blink: boolean, x: number, y: number) {
   const gw = grid[0].length;
-  const gh = grid.length;
-  const turned = tf > 2;
-  if (x < 0 || y < 0 || x >= (turned ? gh : gw) || y >= (turned ? gw : gh)) return '.';
-  const sx = tf === 1 ? gw - 1 - x : tf === 3 ? y : tf > 3 ? gw - 1 - y : x;
-  const sy = tf === 2 ? gh - 1 - y : tf === 3 || tf === 5 ? gh - 1 - x : tf === 4 ? x : y;
-  let t = sy;
-  if (blink && EYE.test(grid[sy][sx]) && EYE.test(grid[sy + 1]?.[sx] ?? '')) while (t && EYE.test(grid[t][sx])) t--;
+  if (x < 0 || y < 0 || x >= gw || y >= grid.length) return '.';
+  const sx = tf ? gw - 1 - x : x;
+  let t = y;
+  if (blink && EYE.test(grid[y][sx]) && EYE.test(grid[y + 1]?.[sx] ?? '')) while (t && EYE.test(grid[t][sx])) t--;
   return grid[t][sx];
 }
 
@@ -620,9 +624,8 @@ function pixel(grid: string[], tf: number, blink: boolean, x: number, y: number)
 function image(grid: string[], palette: Palette, tf: number, blink: boolean, glow: string, key: string) {
   let im = atlas.get(key);
   if (im) return im;
-  const turned = tf > 2;
-  const w = turned ? grid.length : grid[0].length;
-  const h = turned ? grid[0].length : grid.length;
+  const w = grid[0].length;
+  const h = grid.length;
   im = Object.assign(document.createElement('canvas'), { width: w + 2, height: h + 2, k: key });
   const ctx = im.getContext('2d')!;
   for (let y = -1; y <= h; y++) {
@@ -666,7 +669,7 @@ function make(kind: Kind, side: number, rare = false): Critter {
     kind, side, rare, x: 0, y: 0, vx: 0, vy: 0, w: frames[first][0].length * q, h: frames[first].length * q,
     st: '', t: 0, dur: 0, f: first, pose: first, poseTo: 0, dir: 1, a: 1, wait: 0, asleep: false, next: T + rnd(1, 3),
     tx: 0, ty: 0, by: 0, ph: rnd(0, 6.3), blinkAt: T + rnd(2, 6), blinkTo: 0, glowTo: 0, near: T, cool: 0, fast: false, hunt: 0,
-    path: [], u: 0, resume: '', tf: 0, pl: null, to: null, cx: 0, away: 0, up: true,
+    resume: '', tf: 0, pl: null, to: null, cx: 0, away: 0, up: true,
   };
 }
 
@@ -704,39 +707,42 @@ function season(d = new Date()): Kind {
   return k in CAST ? k : 'ghost';
 }
 
+// One critter a session, the same on every page of it. Andrew has half the
+// visits; the cub, the jellyfish and the season's critter share the rest. On a
+// phone, only one who stays out on the ledge (the jellyfish and the ghost
+// would hide behind its rule).
+function one(): Kind {
+  if (session.pick < 0.5) return HERO;
+  const all: Kind[] = ['tiger', 'jellyfish', season()];
+  const ks = mode === 'ledge' ? all.filter((k) => k !== 'jellyfish' && k !== 'ghost') : all;
+  return ks[Math.floor((session.pick - 0.5) * 2 * ks.length)];
+}
+
 // Populate the world: from the record of the last page if it fits this
 // mode, otherwise with an entrance (first page) or at rest (resize, toggle).
 function spawn(world: typeof session.world | null, rest = false) {
   const B = 1 - session.sideA;
-  const [rt, rj1] = session.rare;
+  const [rt, rj] = session.rare;
   cast = [];
   fx = [];
   down = held = hoverC = tagFor = null;
   clearTimeout(tagTimer);
-  clearTimeout(foundTimer);
-  tagHold = 0;
   if (tag) tag.hidden = true;
   root.style.cursor = '';
   root.classList.remove('critters-grabbing');
-  const S = season();
-  const kinds = (Object.keys(BUGS) as Kind[]).filter((k) => k in CAST);
-  const bug1 = (side: number) => make(kinds[Math.floor(Math.random() * kinds.length)], side); // one a page, so it's a find
-  if (mode === 'margins') {
-    cast.push(make('jellyfish', session.sideA, rj1), make(S, B), make(HERO, B), bug1(B));
-  } else if (mode === 'ledge') {
-    cast.push(make(HERO, 0), bug1(0), make(S, 0), make('jellyfish', 0, rj1));
+  if (mode !== 'none') {
+    const k = one();
+    cast.push(make(k, mode === 'ledge' ? 0 : k === 'tiger' || k === 'jellyfish' ? session.sideA : B, k === 'tiger' ? rt : k === 'jellyfish' && rj));
   }
-  if (mode !== 'none') cast.push(make('tiger', session.sideA, rt));
-  drawOrder = cast.filter(isBug).concat(([HERO, 'tiger', 'jellyfish', S] as Kind[]).flatMap((k) => cast.filter((c) => c.kind === k)));
+  drawOrder = cast;
   const fits = world && world.mode === mode && world.list.length === cast.length;
   cast.forEach((c, i) => {
     home(c);
     if (fits) {
-      const [fx_, fy, asleep, side, dir] = world!.list[i];
+      const [fx_, fy, asleep, side, dir, vx, vy] = world!.list[i];
       c.dir = dir;
-      // Andrew greets every page from its title (napping, if it was); the
-      // bug finds a new hiding place
-      if (c.kind !== HERO && !isBug(c)) {
+      if (c.kind === HERO) carry(c, fx_, fy, vx * q, vy * q, !!asleep);
+      else {
         c.side = side;
         const z = sides[side];
         c.x = z.a + fx_ * (z.b - z.a);
@@ -744,14 +750,41 @@ function spawn(world: typeof session.world | null, rest = false) {
         fit(c);
       }
       orient(c);
-      if (asleep) bed(c, true);
+      if (asleep && c.kind !== HERO) bed(c, true);
     } else if (!rest && !world) enter(c);
   });
   lastStim = T;
 }
 
 // Point the sprite the way the critter faces (the steps do this while it's awake)
-const orient = (c: Critter) => (c.tf = isBug(c) ? (c.dir > 0 ? 3 : 4) : c.kind === 'jellyfish' || c.dir > 0 ? 0 : 1);
+const orient = (c: Critter) => (c.tf = c.kind === 'jellyfish' || c.dir > 0 ? 0 : 1);
+
+// Moving or in the air: what a page change catches Andrew in the middle of
+const AIR = /^(hop|leap|fall|thrown)$/;
+
+// Andrew onto a new page where he was on the last one (x, y: his feet, as
+// fractions of the window). Mid-jump, the jump carries on. Standing where
+// this page also has something to stand on, he stays put. Otherwise the
+// ground has gone from under him and he drops onto whatever is below.
+function carry(c: Critter, fx: number, fy: number, vx: number, vy: number, asleep: boolean) {
+  const [vl, vt] = view();
+  const x = vl + fx * vw;
+  const y = vt + fy * vh;
+  c.x = x - c.w / 2;
+  c.y = y - c.h;
+  c.pl = null;
+  c.resume = '';
+  c.next = T + rnd(2, 5);
+  c.near = T;
+  if (vx || vy) return (c.vx = vx), (c.vy = vy), void go(c, 'fall');
+  let best: Plat | null = null;
+  for (const p of plats) if (Math.abs(feet(p) - y) <= 3 * q && x > p.l + c.w / 4 && x < p.r - c.w / 4 && (!best || Math.abs(feet(p) - y) < Math.abs(feet(best) - y))) best = p;
+  if (!best) return (c.vx = c.vy = 0), void go(c, 'fall');
+  c.pl = best;
+  c.x = clamp(c.x, best.l, best.r - c.w);
+  c.y = grid(best.y - c.h) - best.d * scrollY;
+  if (asleep) bed(c, true);
+}
 
 // Where each critter rests; also the still life under reduced motion
 function home(c: Critter) {
@@ -789,8 +822,7 @@ function home(c: Critter) {
     c.next = T + rnd(2, 5);
     const p = plats.filter((p) => !floor(p) && seen(p)).sort((a, b) => a.k - b.k || a.y - b.y)[0];
     place(c, p ? (p.l + p.r) / 2 : 0, p ? feet(p) : vh);
-  } else if (isBug(c)) hide(c);
-  else {
+  } else {
     // The season's walkers sit on the floor of their margin (or the ledge),
     // and its fliers rest there; the cub has the other margin
     const cub = c.kind === 'tiger';
@@ -811,8 +843,7 @@ function enter(c: Critter) {
     // Already on the title when the page settles, pleased to see you
     c.wait = 0.8;
     go(c, 'happy', 0.8);
-  } else if (isBug(c)) return;
-  else if (style(c) && c.kind !== 'ghost') {
+  } else if (style(c) && c.kind !== 'ghost') {
     // The season's critter comes in from its edge of the window (on a phone,
     // once the reader first reaches the ledge)
     c.wait = ledged ? (ledgeSeen ? 0 : 1e9) : 1.4;
@@ -844,7 +875,6 @@ function fit(c: Critter) {
   c.h = f.length * q;
   const z = sides[c.side];
   if (c.kind === 'ghost' && mode === 'margins') c.y = clamp(c.y, 0, vh - c.h);
-  else if (isBug(c)) return hide(c); // the terrain changed: somewhere new
   else if (style(c) && c.kind !== 'ghost') c.y = style(c) === 'flutter' && c.st !== 'rest' ? clamp(c.y, 0, floorY - c.h) : floorY - c.h;
   else if (c.kind === HERO) {
     if (mode === 'ledge' && c.fast && c.pl === ground) return void ((c.pl = ground), (c.y = floorY - c.h));
@@ -880,7 +910,7 @@ function halt() {
   raf = 0;
 }
 
-const allAsleep = () => !held && !fx.length && cast.every((c) => c.asleep || c.wait > 0); // (one still waiting to come on counts)
+const allAsleep = () => !held && !fx.length && cast.every((c) => c.asleep || c.wait >= 1e9); // (one waiting for the reader to reach the ledge counts)
 
 function frame(ms: number) {
   raf = 0;
@@ -934,7 +964,7 @@ function update(dt: number) {
 // Does Andrew go with the page (on the text, or in the air over the
 // column) rather than with the window (held, or on or over a margin's floor)?
 const paged = (c: Critter) =>
-  isBug(c) ? mode !== 'none' : c.kind === HERO && (mode === 'ledge' || (mode === 'margins' && c.st !== 'held' && (c.pl ? !!c.pl.d : !sides.some((z) => c.x + c.w / 2 > z.a && c.x + c.w / 2 < z.b))));
+  c.kind === HERO && (mode === 'ledge' || (mode === 'margins' && c.st !== 'held' && (c.pl ? !!c.pl.d : !sides.some((z) => c.x + c.w / 2 > z.a && c.x + c.w / 2 < z.b))));
 
 // Andrew on the page scrolls with the page. Jellyfish read as deeper than
 // the text: they move a quarter of the scroll.
@@ -944,7 +974,6 @@ function onScroll() {
   if (!d || mode !== 'margins') return;
   for (const c of cast) {
     if (paged(c)) c.y -= d;
-    if (isBug(c) && c.st === 'fly') (c.path[1] -= d), (c.path[3] -= d), (c.path[5] -= d);
     if (c.kind === 'jellyfish' && !c.asleep && !reduced && c.st !== 'held') c.y -= 0.25 * clamp(d, -40, 40);
   }
   if (!raf) draw();
@@ -959,9 +988,6 @@ function bed(c: Critter, now = false) {
   if (c.kind === HERO) {
     go(c, 'nap');
     c.f = 'sleep1';
-  } else if (isBug(c)) {
-    go(c, 'rest');
-    c.f = 'rest';
   } else if (style(c) === 'walk' || style(c) === 'hop') {
     go(c, 'nap');
     c.f = 'sleep';
@@ -979,7 +1005,6 @@ function rouse(c: Critter) {
   if (c.kind === HERO) startle(c);
   else if (c.kind === 'jellyfish') (go(c, 'swim'), show(c, 'startle', 0.2));
   else if (c.kind === 'ghost') (go(c, 'float'), show(c, 'shy', 0.2), (c.a = 0.92), (c.next = T + 2));
-  else if (isBug(c)) go(c, 'freeze');
   else go(c, style(c) === 'flutter' ? 'fly' : 'sit', 1), (c.next = T);
 }
 
@@ -1247,7 +1272,7 @@ const hero: Step = (c, dt, night) => {
   const step = (period: number) => (Math.floor(c.t / period) % 2 ? 'walk2' : 'walk1');
   const face = (x: number) => (c.dir = x > c.x + c.w / 2 ? 1 : -1);
   // Nothing underfoot (a re-measure took it away): down it goes
-  if (!p && /^(sit|walk|crouch|chase|stalk|wiggle|land|happy|nap)$/.test(c.st)) return (c.vx = c.vy = 0), void go(c, 'fall');
+  if (!p && /^(sit|walk|crouch|chase|wiggle|land|happy|nap)$/.test(c.st)) return (c.vx = c.vy = 0), void go(c, 'fall');
   // Feet on whatever it stands on, on the same pixel grid as the page
   const stand = () => {
     if (!p) return;
@@ -1291,7 +1316,7 @@ const hero: Step = (c, dt, night) => {
   }
   // Scrolled out of sight, or fallen off the window: it comes after the reader
   if (!night) {
-    c.away = c.st === 'lost' || ((c.y + c.h < vt || c.y > vb) && /^(sit|walk|nap|happy|chase|stalk)$/.test(c.st)) ? c.away + dt : 0;
+    c.away = c.st === 'lost' || ((c.y + c.h < vt || c.y > vb) && /^(sit|walk|nap|happy|chase)$/.test(c.st)) ? c.away + dt : 0;
     if (c.away > (c.st === 'nap' ? 8 : 1.2)) return drop(c);
   }
   c.tf = c.dir < 0 ? 1 : 0;
@@ -1334,17 +1359,6 @@ const hero: Step = (c, dt, night) => {
       if (!inBand) go(c, 'sit', rnd(2, 4));
       else if (Math.abs(pcx - c.x) < 100 * k) go(c, 'wiggle', rnd(0.5, 0.9));
       return;
-    case 'stalk': { // creeping up on a bug
-      const bug = prey;
-      if (!bug || !reach(c, bug)) return go(c, 'sit', 1.5);
-      const bx = bug.x + bug.w / 2 - c.w / 2;
-      face(bug.x + bug.w / 2);
-      c.f = step(0.25);
-      c.x = clamp(c.x + Math.sign(bx - c.x) * 12 * k * dt, lo, hi);
-      stand();
-      if (Math.abs(bx - c.x) < 60 * k || Math.abs(clamp(bx, lo, hi) - c.x) < 1) go(c, 'wiggle', rnd(0.6, 1.2)), (c.tx = bx);
-      return;
-    }
     case 'wiggle': // crouch and wiggle the rump, then leap
       c.f = Math.floor(c.t / 0.12) % 2 ? 'crouch2' : 'crouch';
       stand();
@@ -1354,15 +1368,13 @@ const hero: Step = (c, dt, night) => {
         face(ptr.x);
       }
       if (c.t >= c.dur) {
-        // As high as what he's after (the pointer, a bug), from just over his own height up to five times it
-        const bug = prey;
-        const aim = c.hunt === 0 ? ptr.y : c.hunt === 1 && bug ? bug.y + bug.h / 2 : f;
+        // As high as what he's after (the pointer, a tapped spot), from just over his own height up to five times it
+        const aim = c.hunt === 0 ? ptr.y : f;
         const g = 1100 * k;
         go(c, 'leap');
         c.vy = -Math.sqrt(2 * g * clamp(f - c.h / 2 - aim, 1.2 * c.h, 5 * c.h));
         const t = (-2 * c.vy) / g; // up and back down
         c.vx = clamp((clamp(c.tx, lo, hi) - c.x) / t, -300 * k, 300 * k);
-        if (c.hunt === 1 && bug) bug.cool = T + 0.4 * t; // it always takes off just in time
       }
       return;
     case 'leap':
@@ -1548,105 +1560,6 @@ function place(c: Critter, x: number, y: number) {
   c.y = grid(best.y - c.h) - best.d * scrollY;
 }
 
-// Can Andrew get at this bug? Somewhere near, low enough to pounce at.
-const reach = (tg: Critter, bug: Critter) => {
-  if (!tg.pl || (bug.st !== 'crawl' && bug.st !== 'rest')) return false;
-  const f = feet(tg.pl);
-  return Math.abs(bug.x + bug.w / 2 - tg.x - tg.w / 2) < 260 && bug.y + bug.h > f - 160 && bug.y < f;
-};
-
-// The bug hides: somewhere on the page it can stand, anywhere on it, often
-// out of view. It sits still, freezes when the pointer comes near, and flies
-// to a new hiding place if it's rushed, found or pounced on.
-function hide(c: Critter, fly = false) {
-  const ps = plats.filter((p) => !floor(p) && p.r - p.l > c.w + 8);
-  if (!ps.length) return go(c, 'hide');
-  // Somewhere no other bug is (a flying one counts where it will land)
-  let p: Plat;
-  let x: number;
-  let tries = 0;
-  do {
-    p = ps[Math.floor(Math.random() * ps.length)];
-    x = rnd(p.l + 2, p.r - c.w - 2);
-  } while (tries++ < 8 && cast.some((b) => b !== c && isBug(b) && b.pl === p && Math.abs((b.st === 'fly' ? b.path[4] : b.x) - x) < 9 * q));
-  // At rest it's drawn on its side, so it stands as tall as its frame is
-  // wide, less any empty columns at its edges
-  const g = (CAST[c.kind].frames as Record<string, string[]>).rest;
-  let e = 0;
-  while (e < 3 && g.every((r) => r[e] === '.' && r[r.length - 1 - e] === '.')) e++;
-  const y = grid(p.y - (g[0].length - e) * q) - p.d * scrollY;
-  c.pl = p;
-  c.dir = Math.random() < 0.5 ? 1 : -1;
-  if (fly) return flyTo(c, x, y);
-  c.x = x;
-  c.y = y;
-  go(c, 'rest', rnd(4, 10));
-}
-
-const bug: Step = (c, dt, night) => {
-  const near = ptr.on && Math.hypot(ptr.x - (c.x + c.w / 2), ptr.y - (c.y + c.h / 2)) < 60;
-  const [, vt, , vb] = view();
-  // Pounced on, or rushed: off to hide somewhere else
-  if ((c.cool && T >= c.cool) || (near && c.st !== 'fly' && c.st !== 'found' && closing(c) > 1200)) return (c.cool = 0), hide(c, true);
-  c.tf = c.st === 'fly' ? (c.vy > 0 ? 2 : 0) : c.dir > 0 ? 3 : 4;
-  switch (c.st) {
-    case 'fly': {
-      const [x0, y0, cx, cy, x1, y1] = c.path;
-      // 150 px/s, but never more than about 1.2 s
-      const len = Math.max(20, Math.hypot(x1 - x0, y1 - y0));
-      c.u = Math.min(1, c.u + (dt * Math.max(150, len / 1.2)) / len);
-      const u = c.u;
-      const ny = (1 - u) ** 2 * y0 + 2 * (1 - u) * u * cy + u * u * y1;
-      c.vy = ny - c.y;
-      c.x = (1 - u) ** 2 * x0 + 2 * (1 - u) * u * cx + u * u * x1;
-      c.y = ny;
-      c.f = Math.floor(c.t / 0.05) % 2 ? 'flyB' : 'flyA';
-      if (u >= 1) go(c, 'rest', rnd(4, 10));
-      return;
-    }
-    case 'found':
-      c.f = 'rest';
-      if (c.t > 0.5) hide(c, true);
-      return;
-    case 'hide':
-      return;
-    case 'freeze':
-      if (night) return bed(c);
-      c.f = 'rest';
-      if (near) c.t = 0;
-      else if (c.t > 0.8) go(c, 'rest', rnd(3, 8));
-      return;
-    case 'crawl': { // a few steps along its line, then still again
-      if (night) return bed(c);
-      if (near) return go(c, 'freeze');
-      c.f = Math.floor(c.t / 0.15) % 2 ? 'walkB' : 'walkA';
-      c.x += c.dir * 5 * (q / 3) * dt;
-      const p = c.pl;
-      if (p && (c.x < p.l || c.x > p.r - c.w)) (c.x = clamp(c.x, p.l, p.r - c.w)), (c.dir = -c.dir);
-      // and turns back rather than walk into another bug
-      if (cast.some((b) => b !== c && isBug(b) && b.pl === p && b.st !== 'fly' && Math.abs(b.x - c.x) < 9 * q && (b.x - c.x) * c.dir > 0)) c.dir = -c.dir;
-      if (c.t > c.dur) go(c, 'rest', rnd(4, 10));
-      return;
-    }
-    default: // rest
-      if (night) return bed(c);
-      c.f = 'rest';
-      if (near) return go(c, 'freeze');
-      if (c.t > c.dur) {
-        // Out of sight for a while, it moves house
-        if ((c.y + c.h < vt || c.y > vb) && Math.random() < 0.3) return hide(c);
-        if (Math.random() < 0.5) c.dir = -c.dir;
-        go(c, 'crawl', rnd(0.5, 1.5));
-      }
-  }
-};
-
-function flyTo(c: Critter, x1: number, y1: number) {
-  c.path = [c.x, c.y, (c.x + x1) / 2, Math.min(c.y, y1) - 40, x1, y1]; // an arc up and over
-  c.u = 0;
-  go(c, 'fly');
-}
-
 // The season's walkers and hoppers: about the floor of their margin, or the ledge
 const walker: Step = (c, dt, night) => {
   const z = sides[c.side];
@@ -1765,7 +1678,7 @@ const flutter: Step = (c, dt, night) => {
 
 // Which way of getting about each critter has
 const stepOf = (c: Critter): Step =>
-  c.kind === 'jellyfish' ? jellyfish : c.kind === HERO ? hero : isBug(c) ? bug : c.kind === 'ghost' ? ghost : style(c) === 'flutter' ? flutter : walker;
+  c.kind === 'jellyfish' ? jellyfish : c.kind === HERO ? hero : c.kind === 'ghost' ? ghost : style(c) === 'flutter' ? flutter : walker;
 
 
 
@@ -1774,19 +1687,11 @@ function social(night: boolean) {
   const g = find('ghost');
   const tg = find(HERO);
   if (night || !tg) return;
-  const near = cast.find((b) => isBug(b) && reach(tg, b));
   // The ghost sneaks up on a napping Andrew and boos him, now and then
   if (mode === 'margins' && g && g.st === 'float' && tg.st === 'nap' && tg.t > 8 && T - lastStim > 5 && T - lastBoo > 90 && boos < 2) {
     go(g, 'stalkG');
     lastBoo = T;
     boos++;
-  }
-  // Andrew hunts a bug that's close, and always misses
-  if (near && !tg.fast && !tg.resume && (tg.st === 'sit' || tg.st === 'walk') && T - lastHunt > 8) {
-    prey = near;
-    go(tg, 'stalk');
-    tg.hunt = 1;
-    lastHunt = T;
   }
   // On the ledge the jellyfish visits (taking turns with the ghost in October)
   if (mode === 'ledge' && ledgeSeen && T >= nextVisit) {
@@ -1841,7 +1746,7 @@ function inTheirSpace(cx: number, cy: number, mouse = true) {
   const [x, y] = toWorld(cx, cy);
   const near = (c: Critter) =>
     c.kind === HERO ? Math.abs(x - c.x - c.w / 2) < 260 && y > c.y - 160 && y < c.y + c.h + 40 : x > c.x - 60 && x < c.x + c.w + 60 && y > c.y - 60 && y < c.y + c.h + 60;
-  const company = mouse && !overInk(x, y, 7) && cast.some((c) => visible(c) && fade(c) === 1 && (mode === 'margins' || paged(c)) && near(c)); // (on a phone, Andrew and the bugs are out on the page)
+  const company = mouse && !overInk(x, y, 7) && cast.some((c) => visible(c) && fade(c) === 1 && (mode === 'margins' || paged(c)) && near(c)); // (on a phone, Andrew is out on the page)
   if (mode === 'margins') return cx < col.l || cx >= col.r || company;
   return (x > -40 && x < ledge.w + 40 && y > -40 && y < ledge.h + 40) || company;
 }
@@ -1860,7 +1765,7 @@ function onMove(e: PointerEvent) {
   ptr.y = y;
   ptr.t = now;
   if (Math.hypot(x - ptr.ax, y - ptr.ay) > 20) (ptr.ax = x), (ptr.ay = y), (ptr.at = now);
-  if (down && !held && down.c && down.type !== 'touch' && !reduced && !isBug(down.c) && Math.hypot(x - down.x, y - down.y) > 4) grab(down.c);
+  if (down && !held && down.c && down.type !== 'touch' && !reduced && Math.hypot(x - down.x, y - down.y) > 4) grab(down.c);
   if (held) {
     held.tx = x - down!.dx;
     held.ty = y - down!.dy;
@@ -1909,7 +1814,7 @@ function onDown(e: PointerEvent) {
   down = { c, x, y, t: e.timeStamp, type: e.pointerType, dx: c ? x - c.x : 0, dy: c ? y - c.y : 0 };
   // Only a mouse or pen press on a critter you can pick up is kept from the
   // page. Touch is never prevented, so scrolling and selection always work.
-  if (c && !touch && !reduced && !isBug(c)) {
+  if (c && !touch && !reduced) {
     e.preventDefault();
     try {
       root.setPointerCapture(e.pointerId);
@@ -1987,7 +1892,6 @@ function poke(c: Critter) {
   c.near = T;
   if (reduced) {
     // A change of picture, never movement
-    if (isBug(c)) return found(c);
     c.pose = 'happy';
     c.poseTo = Infinity;
     if (c.kind === HERO) puff('heart', c.x + c.w / 2 - 2.5 * q, c.y - 6 * q, 0, 1e9);
@@ -2025,19 +1929,11 @@ function poke(c: Critter) {
       go(c, 'happy', 0.9);
       puff('heart', c.x + c.w / 2 - 2.5 * q, c.y - 6 * q, -24 / 0.9, 0.9);
     }
-  } else if (isBug(c)) found(c);
-  else {
+  } else {
     go(c, 'happy');
     puff('heart', c.x + c.w / 2 - 2.5 * q, c.y - 6 * q, -24 / 0.9, 0.9);
   }
   wake();
-}
-
-function found(c: Critter) {
-  session.bugs++;
-  const d = new Date();
-  showTag(c, `BUG ${pad(session.bugs)} FOUND\n${(BUGS as Record<string, string>)[c.kind]} · ${pad(d.getHours())}:${pad(d.getMinutes())}`, 2500);
-  if (!reduced) go(c, 'found');
 }
 
 function onFocus(e: FocusEvent) {
@@ -2057,7 +1953,7 @@ function onFocus(e: FocusEvent) {
 function hover(c: Critter | null) {
   if (c === hoverC) return;
   hoverC = c;
-  root.style.cursor = c ? (isBug(c) || reduced ? 'pointer' : 'grab') : '';
+  root.style.cursor = c ? (reduced ? 'pointer' : 'grab') : '';
   clearTimeout(tagTimer);
   tagTimer = window.setTimeout(() => showTag(c), c ? 600 : 1200);
 }
@@ -2067,13 +1963,9 @@ const label = (c: Critter) =>
 
 // The tag beside a critter, in the site's label style. Always in open space:
 // inside the ledge, or in the window clear of every line of text and
-// picture, or not at all. A "found" tag
-// (ms > 0) holds for its time; hover tags wait for it.
-function showTag(c: Critter | null, text = '', ms = 0) {
-  if (!ms && performance.now() < tagHold) return;
-  tagHold = ms ? performance.now() + ms : 0;
+// picture, or not at all.
+function showTag(c: Critter | null) {
   tagFor = c;
-  tagText = text;
   if (!tag) {
     tag = document.createElement('span');
     tag.className = 'critter-tag label no-print';
@@ -2081,24 +1973,20 @@ function showTag(c: Critter | null, text = '', ms = 0) {
     document.body.append(tag);
   }
   tag.hidden = !c;
-  if (ms) {
-    clearTimeout(foundTimer);
-    foundTimer = window.setTimeout(() => ((tagHold = 0), showTag(hoverC)), ms);
-  }
   placeTag();
 }
 
 function placeTag() {
   if (!tag || !tagFor || tag.hidden) return;
   const c = tagFor;
-  const text = tagText || label(c);
+  const text = label(c);
   if (tag.textContent !== text) {
     tag.textContent = text;
     tagSize = [tag.offsetWidth, tag.offsetHeight];
   }
   const [tw, th] = tagSize;
   const ledged = mode === 'ledge';
-  // (on a phone Andrew and the bug are out on the page; the others stay in the ledge)
+  // (on a phone Andrew is out on the page; the others stay in the ledge)
   const [vl, vt, vr, vb] = ledged && !paged(c) ? [0, 0, ledge.w, ledge.h] : view();
   const ox = ledged ? 0 : scrollX; // to the ink's coordinates
   const oy = ledged ? 0 : scrollY;
@@ -2107,15 +1995,11 @@ function placeTag() {
   const top = c.y + c.by;
   // Above, below, right, left: the first that fits and covers no text
   const spots = visible(c) && tw < vr - vl - 8 ? [[c.x + w / 2 - tw / 2, top - th - 8], [c.x + w / 2 - tw / 2, top + h + 8], [c.x + w + 6, top], [c.x - tw - 6, top]] : [];
-  // A "found" tag the reader asked for, with no clear space anywhere near,
-  // may cover a few words for its two and a half seconds; others never do
-  const found = performance.now() < tagHold;
-  for (let i = 0; i < spots.length * (found ? 2 : 1); i++) {
-    const t = spots[i % spots.length][1];
-    const x = i % spots.length < 2 ? clamp(spots[i % spots.length][0], vl + 4, vr - 4 - tw) : spots[i % spots.length][0];
+  for (const [i, [sx, t]] of spots.entries()) {
+    const x = i < 2 ? clamp(sx, vl + 4, vr - 4 - tw) : sx;
     const X = x + ox;
     const Y = t + oy;
-    if (x < vl + 4 || x + tw > vr - 4 || t < vt + 2 || t + th > vb - 2 || (i < spots.length && ink.some((b) => b[0] < X + tw + 4 && b[2] > X - 4 && b[1] < Y + th + 4 && b[3] > Y - 4))) continue;
+    if (x < vl + 4 || x + tw > vr - 4 || t < vt + 2 || t + th > vb - 2 || ink.some((b) => b[0] < X + tw + 4 && b[2] > X - 4 && b[1] < Y + th + 4 && b[3] > Y - 4)) continue;
     tag.classList.toggle('in-ledge', ledged);
     tag.style.visibility = '';
     tag.style.left = `${ledged ? x + ledge.x : x}px`;
@@ -2153,7 +2037,7 @@ function draw() {
       const a = c.a * fade(c);
       if (dark) add(sprite(c, true), c.x, y, (T < c.glowTo ? 0.38 : c.kind === 'jellyfish' ? 0.16 : 0.12) * a);
       add(sprite(c), c.x, y, a);
-      if (c.asleep && !isBug(c)) {
+      if (c.asleep) {
         const zx = c.kind === HERO ? c.x + (c.dir > 0 ? c.w - 5 * q : 0) : c.x + c.w - 2 * q;
         add(glyph('z'), clamp(zx, q, (mode === 'ledge' ? ledge.w : vw) - 6 * q), c.y - (c.kind === HERO ? q : 6 * q), 1);
       }
