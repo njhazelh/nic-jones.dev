@@ -221,7 +221,10 @@ export function boot() {
     root.dataset.critters = 'off';
     return;
   }
-  // After the page has loaded and gone quiet, so nothing here competes with it
+  // On arrival, after the page has loaded and gone quiet, so nothing here
+  // competes with it. Later pages of a visit start as soon as the page is
+  // parsed: the critter was just on screen, and a gap reads as it vanishing.
+  if (continuing()) return document.readyState === 'loading' ? void document.addEventListener('DOMContentLoaded', () => start(), { once: true }) : start();
   const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(() => start(), { timeout: 2000 }) : setTimeout(start, 1200));
   if (document.readyState === 'complete') idle();
   else addEventListener('load', idle, { once: true });
@@ -310,18 +313,35 @@ function load(): typeof session {
     /* a bad record is no record */
   }
   // A record from another version of this script, or a damaged one, is no record
-  const ok = s && s.v === 3 && (s.sideA === 0 || s.sideA === 1) && Array.isArray(s.rare) && s.rare.length === 2 && s.pick >= 0 && s.pick < 1;
-  if (!ok) return { v: 3, sideA: Math.random() < 0.5 ? 0 : 1, rare: [Math.random() < 1 / 40, Math.random() < 1 / 50], pick: Math.random() };
+  const ok = s && s.v === 4 && (s.sideA === 0 || s.sideA === 1) && Array.isArray(s.rare) && s.rare.length === 2 && s.pick >= 0 && s.pick < 1;
+  if (!ok) {
+    // Kept now, not at pagehide: turning the critters off and on again, or
+    // leaving with them off, must not roll a different critter
+    s = { v: 4, sideA: Math.random() < 0.5 ? 0 : 1, rare: [Math.random() < 1 / 40, Math.random() < 1 / 50], pick: Math.random() };
+    write(() => sessionStorage, 'critters:world', JSON.stringify(s));
+    return s;
+  }
   const w = s.world;
-  const entry = (e: unknown) => Array.isArray(e) && e.length === 5 && e.every(Number.isFinite) && (e[3] === 0 || e[3] === 1);
+  const entry = (e: unknown) => Array.isArray(e) && e.length === 7 && e.every(Number.isFinite) && (e[3] === 0 || e[3] === 1);
   if (w && !(Date.now() - w.t < 30 * 60e3 && Array.isArray(w.list) && w.list.every(entry))) delete s.world;
   return s;
 }
 
+// Is this a later page of a visit, with a critter to carry over?
+function continuing() {
+  try {
+    const s = JSON.parse(read(() => sessionStorage, 'critters:world') || 'null');
+    return !!(s && s.v === 4 && s.world && Date.now() - s.world.t < 30 * 60e3);
+  } catch {
+    return false;
+  }
+}
+
 // Written on pagehide (never unload, so the back/forward cache still works).
 // Positions are fractions of each critter's own zone, and Andrew's is his
-// place in the window, so the next page puts a napping Andrew back in the same
-// spot, on whatever is there.
+// place in the window, with his speed and whether he's in the air, so the next
+// page carries on from the same spot: a jump finishes there, and if the line
+// he stood on isn't there any more, he drops to whatever is below.
 function save() {
   if (!live || mode === 'none') return;
   const span = mode === 'margins' ? vh : ledge.h;
@@ -332,10 +352,11 @@ function save() {
       // Andrew is wherever he stood in the window (the bottom middle of what is drawn)
       if (c.kind === HERO) {
         const [vl, vt] = view();
-        return [+((c.x - vl + c.w / 2) / vw).toFixed(3), +((c.y - vt + c.h) / vh).toFixed(3), +(c.asleep || c.st === 'nap'), 0, c.dir];
+        const flying = AIR.test(c.st) && !c.fast;
+        return [+((c.x - vl + c.w / 2) / vw).toFixed(3), +((c.y - vt + c.h) / vh).toFixed(3), +(c.asleep || c.st === 'nap'), 0, c.dir, flying ? Math.round(c.vx / q) : 0, flying ? Math.round(c.vy / q) : 0];
       }
       const z = sides[c.side];
-      return [+((c.x - z.a) / Math.max(1, z.b - z.a)).toFixed(3), +(c.y / span).toFixed(3), +c.asleep, c.side, c.dir];
+      return [+((c.x - z.a) / Math.max(1, z.b - z.a)).toFixed(3), +(c.y / span).toFixed(3), +c.asleep, c.side, c.dir, 0, 0];
     }),
   };
   write(() => sessionStorage, 'critters:world', JSON.stringify(session));
@@ -686,13 +707,15 @@ function season(d = new Date()): Kind {
   return k in CAST ? k : 'ghost';
 }
 
-// One critter a session, the same on every page of it: Andrew, the cub, the
-// jellyfish or the season's critter. On a phone, only one who stays out on
-// the ledge (the jellyfish and the ghost would hide behind its rule).
+// One critter a session, the same on every page of it. Andrew has half the
+// visits; the cub, the jellyfish and the season's critter share the rest. On a
+// phone, only one who stays out on the ledge (the jellyfish and the ghost
+// would hide behind its rule).
 function one(): Kind {
-  const all: Kind[] = [HERO, 'tiger', 'jellyfish', season()];
+  if (session.pick < 0.5) return HERO;
+  const all: Kind[] = ['tiger', 'jellyfish', season()];
   const ks = mode === 'ledge' ? all.filter((k) => k !== 'jellyfish' && k !== 'ghost') : all;
-  return ks[Math.floor(session.pick * ks.length)];
+  return ks[Math.floor((session.pick - 0.5) * 2 * ks.length)];
 }
 
 // Populate the world: from the record of the last page if it fits this
@@ -716,10 +739,10 @@ function spawn(world: typeof session.world | null, rest = false) {
   cast.forEach((c, i) => {
     home(c);
     if (fits) {
-      const [fx_, fy, asleep, side, dir] = world!.list[i];
+      const [fx_, fy, asleep, side, dir, vx, vy] = world!.list[i];
       c.dir = dir;
-      // Andrew greets every page from its title (napping, if it was)
-      if (c.kind !== HERO) {
+      if (c.kind === HERO) carry(c, fx_, fy, vx * q, vy * q, !!asleep);
+      else {
         c.side = side;
         const z = sides[side];
         c.x = z.a + fx_ * (z.b - z.a);
@@ -727,7 +750,7 @@ function spawn(world: typeof session.world | null, rest = false) {
         fit(c);
       }
       orient(c);
-      if (asleep) bed(c, true);
+      if (asleep && c.kind !== HERO) bed(c, true);
     } else if (!rest && !world) enter(c);
   });
   lastStim = T;
@@ -735,6 +758,33 @@ function spawn(world: typeof session.world | null, rest = false) {
 
 // Point the sprite the way the critter faces (the steps do this while it's awake)
 const orient = (c: Critter) => (c.tf = c.kind === 'jellyfish' || c.dir > 0 ? 0 : 1);
+
+// Moving or in the air: what a page change catches Andrew in the middle of
+const AIR = /^(hop|leap|fall|thrown)$/;
+
+// Andrew onto a new page where he was on the last one (x, y: his feet, as
+// fractions of the window). Mid-jump, the jump carries on. Standing where
+// this page also has something to stand on, he stays put. Otherwise the
+// ground has gone from under him and he drops onto whatever is below.
+function carry(c: Critter, fx: number, fy: number, vx: number, vy: number, asleep: boolean) {
+  const [vl, vt] = view();
+  const x = vl + fx * vw;
+  const y = vt + fy * vh;
+  c.x = x - c.w / 2;
+  c.y = y - c.h;
+  c.pl = null;
+  c.resume = '';
+  c.next = T + rnd(2, 5);
+  c.near = T;
+  if (vx || vy) return (c.vx = vx), (c.vy = vy), void go(c, 'fall');
+  let best: Plat | null = null;
+  for (const p of plats) if (Math.abs(feet(p) - y) <= 3 * q && x > p.l + c.w / 4 && x < p.r - c.w / 4 && (!best || Math.abs(feet(p) - y) < Math.abs(feet(best) - y))) best = p;
+  if (!best) return (c.vx = c.vy = 0), void go(c, 'fall');
+  c.pl = best;
+  c.x = clamp(c.x, best.l, best.r - c.w);
+  c.y = grid(best.y - c.h) - best.d * scrollY;
+  if (asleep) bed(c, true);
+}
 
 // Where each critter rests; also the still life under reduced motion
 function home(c: Critter) {

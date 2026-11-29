@@ -91,9 +91,9 @@ const wordsUnderCritters = (page) =>
   });
 
 // Start the session with the critter one() picks for this number
-const PICKS = [0, 0.3, 0.6, 0.9];
+const PICKS = [0, 0.6, 0.75, 0.9]; // Andrew, then the cub, the jellyfish and the season's (on a phone: the cub, the season's twice)
 const seed = (page, pick) =>
-  page.addInitScript((pick) => sessionStorage.setItem('critters:world', JSON.stringify({ v: 3, sideA: 0, rare: [false, false], pick })), pick);
+  page.addInitScript((pick) => sessionStorage.setItem('critters:world', JSON.stringify({ v: 4, sideA: 0, rare: [false, false], pick })), pick);
 const clear = async (page, label) => {
   for (const where of ['top', 'bottom']) {
     if (where === 'bottom') await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
