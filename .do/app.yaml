@@ -1,16 +1,23 @@
 # DigitalOcean App Platform spec: a static site built from this repo through
-# the GitHub integration, the same way as the wordle app.
+# the GitHub integration, the same way as the wordle app. It mirrors the live
+# app, so `doctl apps update <app id> --spec .do/app.yaml` changes only what
+# you edited here.
 #
 # Create the app once with either:
-#   - the control panel: Create App -> GitHub -> njhazelh/nick-jones.me, branch master,
+#   - the control panel: Create App -> GitHub -> njhazelh/nic-jones.dev, branch master,
 #     then match the settings below; or
 #   - doctl apps create --spec .do/app.yaml
 # After that, every push to master rebuilds and deploys.
-name: nick-jones-me
+name: nic-jones-dev
+region: nyc
+alerts:
+  - rule: DEPLOYMENT_FAILED
+  - rule: DOMAIN_FAILED
 static_sites:
-  - name: site
+  # The component keeps its pre-rename name; renaming it would change the ingress rule below.
+  - name: nick-jones-me
     github:
-      repo: njhazelh/nick-jones.me
+      repo: njhazelh/nic-jones.dev
       branch: master
       deploy_on_push: true
     environment_slug: node-js
@@ -25,11 +32,27 @@ static_sites:
       - key: ASTRO_TELEMETRY_DISABLED
         value: '1'
         scope: BUILD_TIME
-# nick-jones.me's DNS is hosted at DigitalOcean (ns1-3.digitalocean.com), so
-# setting `zone` lets App Platform create the records and the certificate.
+ingress:
+  rules:
+    - component:
+        name: nick-jones-me
+      match:
+        path:
+          prefix: /
+# nic-jones.dev's DNS is at Cloudflare, so these have no `zone`: the records are
+# grey-cloud CNAMEs to the app's ondigitalocean.app address, added by hand.
+#
+# nick-jones.me (DNS at DigitalOcean) expires on 2026-12-30 and is not being
+# renewed. Its names stay as aliases until then so old links still load; don't
+# redirect them, since the Wordle app on that domain carries each device's data
+# across on the client. Remove these two entries after it expires.
 domains:
-  - domain: nick-jones.me
+  - domain: nic-jones.dev
     type: PRIMARY
+  - domain: www.nic-jones.dev
+    type: ALIAS
+  - domain: nick-jones.me
+    type: ALIAS
     zone: nick-jones.me
   - domain: www.nick-jones.me
     type: ALIAS
