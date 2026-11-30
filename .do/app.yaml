@@ -34,6 +34,26 @@ static_sites:
         scope: BUILD_TIME
 ingress:
   rules:
+    # Until nick-jones.me expires, its names send a 301 to the same path on nic-jones.dev.
+    # (Wordle's old name is not redirected: its own app carries each device's data across.)
+    - match:
+        authority:
+          exact: nick-jones.me
+        path:
+          prefix: /
+      redirect:
+        authority: nic-jones.dev
+        scheme: https
+        redirect_code: 301
+    - match:
+        authority:
+          exact: www.nick-jones.me
+        path:
+          prefix: /
+      redirect:
+        authority: nic-jones.dev
+        scheme: https
+        redirect_code: 301
     - component:
         name: nick-jones-me
       match:
@@ -43,9 +63,9 @@ ingress:
 # grey-cloud CNAMEs to the app's ondigitalocean.app address, added by hand.
 #
 # nick-jones.me (DNS at DigitalOcean) expires on 2026-12-30 and is not being
-# renewed. Its names stay as aliases until then so old links still load; don't
-# redirect them, since the Wordle app on that domain carries each device's data
-# across on the client. Remove these two entries after it expires.
+# renewed. Its names stay as aliases until then so the redirects above can
+# answer on them. Remove these two entries, and the two redirect rules, after
+# it expires.
 domains:
   - domain: nic-jones.dev
     type: PRIMARY
