@@ -3,7 +3,7 @@ title: Wordler
 description: A daily five-letter word game in the style of Wordle, with shareable results and a high-contrast mode.
 status: shipped
 started: 2022-02
-url: https://wordle.nick-jones.me
+url: https://wordle.nic-jones.dev
 stack: [React, Redux Toolkit, TypeScript, Vite]
 screenshot: ./wordle.png
 screenshotAlt: The Wordler board on a phone, an empty six-by-five grid above an on-screen keyboard.

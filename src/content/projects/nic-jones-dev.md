@@ -1,12 +1,12 @@
 ---
-title: nick-jones.me
+title: nic-jones.dev
 description: This site. Static HTML held to a performance and accessibility budget, with checks that block a bad deploy.
 status: active
 started: 2026-11
-url: https://nick-jones.me
-repo: https://github.com/njhazelh/nick-jones.me
+url: https://nic-jones.dev
+repo: https://github.com/njhazelh/nic-jones.dev
 stack: [Astro, DigitalOcean App Platform]
-screenshot: ./nick-jones-me.png
+screenshot: ./nic-jones-dev.png
 screenshotAlt: The home page of this site on a phone, showing the one-line pitch and the start of the background.
 draft: true # TODO: check the write-up, then remove draft
 ---

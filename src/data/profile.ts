@@ -36,7 +36,7 @@ export const profile = {
   /** Used for <title>, JSON-LD and the resume heading */
   fullName: 'Nicholas Jones', // TODO: confirm professional name (open question in spec)
   role: 'Staff Software Engineer',
-  site: 'https://nick-jones.me',
+  site: 'https://nic-jones.dev',
 
   /**
    * The pitch. `{meta}` is replaced at build time with the computed length of

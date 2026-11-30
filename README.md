@@ -1,4 +1,4 @@
-# nick-jones.me
+# nic-jones.dev
 
 Personal site. Static, built with [Astro](https://astro.build). DigitalOcean App Platform builds and deploys `master` through its GitHub integration; the spec is in `.do/app.yaml`.
 
